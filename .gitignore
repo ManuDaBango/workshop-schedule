@@ -1,0 +1,5 @@
+# Files git must never upload
+.dev.vars
+secret.js
+node_modules/
+.wrangler/
