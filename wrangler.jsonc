@@ -1,0 +1,10 @@
+{
+  // NEW FILE: tells Cloudflare what this project is.
+  // Think of it as the label on the shop door.
+  "name": "workshop-schedule",          // must match the project name in the dashboard
+  "main": "src/worker.js",              // the shop assistant (our code)
+  "compatibility_date": "2026-12-01",   // pins Cloudflare's behaviour to this date
+  "assets": {
+    "directory": "./public"             // the shelves: index.html and other plain files
+  }
+}

@@ -1,25 +1,39 @@
 // =====================================================================
-// NEW FILE: a Cloudflare Pages Function.
+// CHANGED FILE: src/worker.js  (replaces functions/api/schedule.js)
 //
-// This code does NOT run in the browser. It runs on Cloudflare's servers.
-// Because the file lives at  functions/api/schedule.js
-// Cloudflare automatically answers the web address  /api/schedule  with it.
+// WHY THE CHANGE: Cloudflare now builds this project as a "Worker".
+// A Worker is one small program with ONE front door, a function called "fetch".
+// Every web request to your site arrives at that door. The old "functions"
+// folder trick only works on the older "Pages" product, so we write the door ourselves.
 //
-// The browser asks:   "GET /api/schedule"
-// This function:      reads the secret token, asks Airtable, tidies the answer,
-//                     and sends back ONLY what the screen needs.
-// The token never leaves Cloudflare, so nobody can see it in their browser.
+// Analogy: the site is a shop. Files in /public (index.html) are items on the shelves,
+// which Cloudflare hands out by itself. A request for /api/schedule is not on
+// any shelf, so Cloudflare sends it to this worker, the shop assistant, who
+// phones Airtable (using the secret key) and brings back the answer.
 // =====================================================================
+
+export default {
+  // Cloudflare calls this for every request that is NOT a ready-made file in /public.
+  // request = what the browser asked for.  env = our secret settings.
+  async fetch(request, env) {
+    const url = new URL(request.url);          // splits the address into parts
+
+    if (url.pathname === "/api/schedule") {    // pathname is the part after the domain
+      return handleSchedule(env);
+    }
+    return new Response("Not found", { status: 404 });
+  }
+};
 
 const BASE_ID  = "applrSFvpaWNtbLqK";   // Workshop Control Centre (DEMO)
 const TABLE_ID = "tblRbZB4Zcl1IjDfz";   // Allocations
 
-// "export" lets Cloudflare find this function.
-// "onRequestGet" is a special name: Cloudflare runs it whenever someone GETs /api/schedule.
-// "context" is a parcel Cloudflare hands us. context.env holds the secret settings
-// we type into the Cloudflare dashboard (or into the .dev.vars file when testing at home).
-export async function onRequestGet(context) {
-  const token = context.env.AIRTABLE_TOKEN;
+// CHANGED: this used to be "onRequestGet(context)" (a Pages Function).
+// It is now an ordinary function called handleSchedule(env). The front door
+// (the "fetch" function at the top of this file) calls it.
+// "env" holds our secret settings, e.g. env.AIRTABLE_TOKEN.
+async function handleSchedule(env) {
+  const token = env.AIRTABLE_TOKEN;   // CHANGED: was context.env.AIRTABLE_TOKEN
   if (!token) {
     return jsonReply({ error: "AIRTABLE_TOKEN is not set on the server." }, 500);
   }
