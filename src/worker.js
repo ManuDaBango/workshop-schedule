@@ -1,5 +1,5 @@
 // =====================================================================
-// CHANGED FILE: src/worker.js  (replaces functions/api/schedule.js)
+// CHANGED FILE: src/worker.js  (step 5b: now also reads the Leave table)
 //
 // WHY THE CHANGE: Cloudflare now builds this project as a "Worker".
 // A Worker is one small program with ONE front door, a function called "fetch".
@@ -25,75 +25,89 @@ export default {
   }
 };
 
-const BASE_ID  = "applrSFvpaWNtbLqK";   // Workshop Control Centre (DEMO)
-const TABLE_ID = "tblRbZB4Zcl1IjDfz";   // Allocations
+const BASE_ID        = "applrSFvpaWNtbLqK";   // Workshop Control Centre (DEMO)
+const TABLE_ID       = "tblRbZB4Zcl1IjDfz";   // Allocations
+const LEAVE_TABLE_ID = "tblJ0THVjoPvgD5mI";   // NEW (step 5b): Leave
 
-// CHANGED: this used to be "onRequestGet(context)" (a Pages Function).
-// It is now an ordinary function called handleSchedule(env). The front door
-// (the "fetch" function at the top of this file) calls it.
-// "env" holds our secret settings, e.g. env.AIRTABLE_TOKEN.
+// NEW (step 5b): a reusable "fetch every row of one table" helper.
+// In step 4 this loop lived inside handleSchedule. Now we need it twice (Allocations
+// AND Leave), so we move it into its own function. Rule of thumb: when you copy and
+// paste the same code a second time, turn it into a function instead.
+//
+// "tableId" says which table to read. Airtable gives at most 100 rows per request,
+// plus a bookmark ("offset") if there are more, so we keep asking until no bookmark remains.
+async function fetchAllRecords(tableId, token) {
+  const rows = [];
+  let offset = "";
+  do {
+    let url = "https://api.airtable.com/v0/" + BASE_ID + "/" + tableId;
+    if (offset) url += "?offset=" + offset;
+
+    const response = await fetch(url, { headers: { Authorization: "Bearer " + token } });
+    if (!response.ok) {
+      // "throw" jumps straight out to the try/catch in handleSchedule, with a message.
+      throw new Error("Airtable said no (code " + response.status + ") for table " + tableId);
+    }
+    const data = await response.json();
+    rows.push(...data.records);   // "..." spreads this page's rows onto the end of our list
+    offset = data.offset;         // undefined when there are no more pages
+  } while (offset);
+  return rows;
+}
+
 async function handleSchedule(env) {
-  const token = env.AIRTABLE_TOKEN;   // CHANGED: was context.env.AIRTABLE_TOKEN
+  const token = env.AIRTABLE_TOKEN;
   if (!token) {
     return jsonReply({ error: "AIRTABLE_TOKEN is not set on the server." }, 500);
   }
 
-  // MOVED HERE FROM THE PAGE: asking Airtable for the rows.
-  // Airtable sends at most 100 rows per request. If there are more, it includes an
-  // "offset" (a bookmark). We keep asking, passing the bookmark, until there is none.
-  let rows = [];
-  let offset = "";
-  // try/catch: if the internet call fails completely (Airtable down, no network),
-  // send back a friendly error instead of crashing.
+  let allocationRows, leaveRows;
   try {
-    do {
-      let url = "https://api.airtable.com/v0/" + BASE_ID + "/" + TABLE_ID;
-      if (offset) url += "?offset=" + offset;   // "?" adds extra details to a web address
-
-      const response = await fetch(url, { headers: { Authorization: "Bearer " + token } });
-      if (!response.ok) {
-        return jsonReply({ error: "Airtable said no (code " + response.status + ")." }, 502);
-      }
-      const data = await response.json();
-
-      // "..." spreads a list out, so this adds this page's rows onto the end of our list.
-      rows.push(...data.records);
-      offset = data.offset;          // undefined when there are no more pages
-    } while (offset);                // repeat while there is still a bookmark
+    // CHANGED: two calls to the same helper instead of one hand-written loop.
+    allocationRows = await fetchAllRecords(TABLE_ID, token);
+    leaveRows      = await fetchAllRecords(LEAVE_TABLE_ID, token);   // NEW
   } catch (err) {
-    return jsonReply({ error: "Could not reach Airtable: " + err.message }, 502);
+    return jsonReply({ error: err.message }, 502);
   }
 
-  // MOVED HERE FROM THE PAGE: turning each Airtable row into a simple job card.
-  // Bonus: fields the screen doesn't need (phone numbers, notes...) never leave the server.
-  const slices = rows.map(function (record) {
+  const slices = allocationRows.map(function (record) {
     const f = record.fields;
     return {
       tech:    firstItem(f["Tech name"]),
       text:    firstItem(f["Job label"]),
       status:  firstItem(f["Job status"]),
       overrun: f["Slice type"] === "Overrun",
-      start:   f["Start"],     // left as text like "2026-12-01T00:00:00.000Z"; the page turns it into a Date
+      start:   f["Start"],
       end:     f["End"]
     };
   });
 
-  return jsonReply({ slices: slices, fetchedAt: new Date().toISOString() }, 200);
+  // NEW (step 5b): tidy each leave row. Leave dates are plain dates like "2026-12-08"
+  // (no time of day), so they stay as text and the page compares them day by day.
+  const leave = leaveRows.map(function (record) {
+    const f = record.fields;
+    return {
+      tech:  firstItem(f["Tech name"]),   // the lookup field we added to the Leave table
+      type:  f["Type"] || "Leave",
+      start: f["Start date"],
+      end:   f["End date"]
+    };
+  });
+
+  // CHANGED: the answer now carries a "leave" list as well as the slices.
+  return jsonReply({ slices: slices, leave: leave, fetchedAt: new Date().toISOString() }, 200);
 }
 
-// Lookup fields come back as lists like ["Tech A"]. We only ever need the first item.
 function firstItem(list) {
   return list && list.length > 0 ? list[0] : "";
 }
 
-// A small helper to send an answer back to the browser in JSON format.
-// "status" is the HTTP code: 200 = OK, 500 = our server's fault, 502 = Airtable's fault.
 function jsonReply(body, status) {
   return new Response(JSON.stringify(body), {
     status: status,
     headers: {
-      "Content-Type": "application/json",   // tells the browser "this is JSON data"
-      "Cache-Control": "no-store"           // always fetch fresh data, never a saved copy
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store"
     }
   });
 }

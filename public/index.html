@@ -12,7 +12,8 @@
   .track { position: relative; flex: 1; height: 56px; background: #24384a; border-radius: 6px; }
   .ruler { position: relative; flex: 1; height: 20px; color: #9fb0bd; font-size: 14px; }
   .tick  { position: absolute; transform: translateX(-50%); }
-  .bar   { position: absolute; top: 6px; bottom: 6px; border-radius: 6px; padding: 6px 8px;
+  /* CHANGED (step 5): top and height are no longer fixed here. JavaScript sets them per bar, so overlapping bars sit in separate lanes. */
+  .bar   { position: absolute; border-radius: 6px; padding: 6px 8px;
            font-size: 15px; overflow: hidden; white-space: nowrap; box-sizing: border-box; background: #1f7a8c; }
   .bar.ready   { background: #3e8e5a; }
   .bar.waiting { background: #f28c28; }
@@ -23,6 +24,13 @@
   .chip.ready { background: #3e8e5a; } .chip.waiting { background: #f28c28; }
   .chip.overrun { background: transparent; border: 2px dashed #f28c28; }
   /* NEW: a message box for errors and the "last updated" time */
+  /* NEW (step 5b): clash and leave styling */
+  .name small  { display: block; font-size: 13px; font-weight: normal; margin-top: 2px; }
+  .track.clash { outline: 3px solid #ff5a4f; }
+  .track.leave { background: repeating-linear-gradient(45deg, #24384a, #24384a 12px, #2d4558 12px, #2d4558 24px); }
+  .tag.bad     { color: #ff8a80; font-weight: bold; }
+  .tag.info    { color: #9fb0bd; }
+  .chip.leavechip { background: #4a5a68; }
   #status { color: #9fb0bd; margin-top: 16px; font-size: 14px; }
   .error  { color: #ff8a80; font-size: 18px; }
 </style>
@@ -45,6 +53,7 @@ const DAY_END = 19;
 
 // NEW: the jobs are no longer typed in here. This empty list is filled from Airtable.
 let allocations = [];
+let leaveList = [];   // NEW (step 5b): days off, filled from the server
 
 // NEW: which day the Today screen shows. new Date() with nothing inside = right now.
 let showDate = new Date();
@@ -62,6 +71,9 @@ async function loadSchedule() {
 
   // If the server sent an error message instead of data, show it.
   if (!response.ok) throw new Error(data.error || "The server had a problem.");
+
+  // NEW (step 5b): keep the leave list too. "|| []" means "use an empty list if the server sent none".
+  leaveList = data.leave || [];
 
   console.log("Our server sent:", data);   // press F12 > Console to see it
 
@@ -108,6 +120,51 @@ function niceDate(date) {
 }
 
 
+// NEW (step 5): LANES - the fix for bars covering each other.
+//
+// Analogy: a car park with bays. Each job needs a bay for the hours it is "parked".
+// We go through the jobs from earliest to latest. For each one we look for the
+// first bay that is already empty by the time the job starts. If none is free,
+// we open a new bay. Jobs that don't overlap all end up in bay 0, exactly as before.
+//
+// It writes job.lane (0, 1, 2 ...) onto each job and returns how many bays were needed.
+function assignLanes(jobs) {
+  // sort() puts the earliest start first. "x.start - y.start" subtracts two Dates
+  // into milliseconds: negative means x comes first.
+  jobs.sort((x, y) => x.start - y.start);
+
+  const bayFreeAt = [];   // bayFreeAt[0] = the time bay 0 becomes free, and so on
+
+  for (const job of jobs) {
+    // findIndex() returns the position of the first bay that is free by the time this job starts,
+    // or -1 if there is none.
+    let lane = bayFreeAt.findIndex(freeAt => freeAt <= job.start);
+    if (lane === -1) {
+      lane = bayFreeAt.length;   // no free bay: open a new one at the end
+    }
+    job.lane = lane;
+    bayFreeAt[lane] = job.end;   // this bay is busy until the job ends
+  }
+  return Math.max(1, bayFreeAt.length);   // always at least one lane, even with no jobs
+}
+
+// NEW (step 5b): turn a Date into text like "2026-12-08" (year-month-day, in the
+// computer's own time zone). Leave dates arrive in the same format, so we can compare
+// them as plain text: "2026-12-08" <= "2026-12-11" works because the biggest
+// unit (year) comes first.
+function dateKey(date) {
+  const m = String(date.getMonth() + 1).padStart(2, "0");   // padStart makes 5 into "05"
+  const d = String(date.getDate()).padStart(2, "0");
+  return date.getFullYear() + "-" + m + "-" + d;
+}
+
+// NEW (step 5b): is this tech on leave on this day? Returns the leave record, or undefined.
+// find() hands back the first item where the test is true.
+function leaveFor(tech, date) {
+  const key = dateKey(date);
+  return leaveList.find(l => l.tech === tech && l.start <= key && key <= l.end);
+}
+
 // ---------- 3. DRAWING THE SCREENS ----------
 
 let currentScreen = "today";
@@ -126,12 +183,27 @@ function showToday() {
     // filter() keeps only the items where the test is true.
     // "a => test" is a short way to write: function (a) { return test; }
     const myJobs = allocations.filter(a => a.tech === tech && sameDay(a.start, showDate));
-    html += '<div class="row"><div class="name">' + tech + '</div><div class="track">';
+    // NEW (step 5): work out each job's lane, then make the row tall enough for all lanes.
+    const laneCount = assignLanes(myJobs);
+    const LANE_H = 44;                                  // pixels per lane
+    const trackH = laneCount * (LANE_H + 4) + 8;        // lanes plus a little padding
+    // NEW (step 5b): the two warnings.
+    //  clash = the tech has overlapping jobs (more than one lane was needed)
+    //  leave = the tech is on leave today; if they ALSO have jobs, that is a leave clash
+    const clash = laneCount > 1;
+    const leave = leaveFor(tech, showDate);
+    let notes = "";
+    if (leave && myJobs.length > 0) notes += '<small class="tag bad">⚠ ON LEAVE (' + leave.type + ') BUT HAS JOBS</small>';
+    else if (leave)                 notes += '<small class="tag info">On leave: ' + leave.type + '</small>';
+    if (clash)                      notes += '<small class="tag bad">⚠ JOBS OVERLAP</small>';
+    const trackClass = "track" + (clash || (leave && myJobs.length > 0) ? " clash" : "") + (leave ? " leave" : "");
+    html += '<div class="row"><div class="name">' + tech + notes + '</div><div class="' + trackClass + '" style="height:' + trackH + 'px">';
     for (const a of myJobs) {
       const left = toPercent(toHours(a.start));
       const width = toPercent(toHours(a.end)) - left;
       const cls = a.overrun ? "overrun" : a.status;
-      html += '<div class="bar ' + cls + '" style="left:' + left + '%; width:' + width + '%">' + a.text + '</div>';
+      const top = 4 + a.lane * (LANE_H + 4);            // NEW: lane 0 at the top, lane 1 below it...
+      html += '<div class="bar ' + cls + '" style="left:' + left + '%; width:' + width + '%; top:' + top + 'px; height:' + LANE_H + 'px">' + a.text + '</div>';
     }
     if (sameDay(showDate, new Date())) html += nowLine();   // red line only on the real today
     html += '</div></div>';
@@ -164,6 +236,10 @@ function showWeek() {
     for (const a of myJobs) {
       const cls = a.overrun ? "overrun" : a.status;
       html += '<span class="chip ' + cls + '">' + niceDate(a.start) + ': ' + a.text + '</span>';
+    }
+    // NEW (step 5b): grey chips for this tech's leave, so days off are visible on the week screen.
+    for (const l of leaveList.filter(l => l.tech === tech)) {
+      html += '<span class="chip leavechip">' + l.type + ': ' + l.start + (l.end !== l.start ? ' to ' + l.end : '') + '</span>';
     }
     html += '</div></div>';
   }
