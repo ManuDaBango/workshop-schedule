@@ -31,29 +31,60 @@
   .tag.bad     { color: #ff8a80; font-weight: bold; }
   .tag.info    { color: #9fb0bd; }
   .chip.leavechip { background: #4a5a68; }
+  /* NEW (step 7b): the runners' task cards. Bigger text because they are read from across the yard. */
+  .task        { display: inline-block; vertical-align: top; width: 300px; margin: 0 12px 12px 0; padding: 12px 14px;
+                 border-radius: 8px; background: #1f7a8c; font-size: 22px; box-sizing: border-box; }
+  .task small  { display: block; margin-top: 6px; font-size: 15px; color: #d6e4ec; }
+  .task.doing  { background: #f28c28; }
+  .task.done   { background: #3e8e5a; opacity: 0.55; text-decoration: line-through; }
+  .runnerrow   { margin-bottom: 18px; }
+  .runnerrow .name { width: 160px; }
+  /* NEW (step 7c): the red "this screen may be out of date" banner */
+  #stale   { display: none; background: #b3261e; color: white; font-size: 24px; font-weight: bold;
+             padding: 14px 18px; margin: -24px -24px 20px; }
+  /* NEW (step 7c): big touch buttons, only built when the address has &touch=1 */
+  #touchbar { margin-top: 20px; }
+  #touchbar button { font-size: 22px; padding: 14px 22px; margin: 0 10px 10px 0; border: 0; border-radius: 8px;
+                     background: #2d4558; color: white; }
+  #touchbar button:active { background: #1f7a8c; }
+  /* NEW (step 9): the Long Term Hold cards on the office screen */
+  .holdtitle  { margin: 30px 0 12px; font-size: 24px; }
+  .parkcard   { display: inline-block; vertical-align: top; width: 360px; margin: 0 12px 12px 0; padding: 12px 14px;
+                border-radius: 8px; background: #3b3358; font-size: 18px; box-sizing: border-box; }
+  .parkcard small { display: block; margin-top: 6px; font-size: 15px; color: #d6d0ee; }
+  .parkcard .late { color: #ff8a80; font-weight: bold; }
   #status { color: #9fb0bd; margin-top: 16px; font-size: 14px; }
   .error  { color: #ff8a80; font-size: 18px; }
 </style>
 </head>
 <body>
 
+<div id="stale"></div>   <!-- NEW (step 7c): stays hidden until the data goes stale -->
+<div id="brand" class="hint"></div>   <!-- NEW (step 8): the workshop name, filled in from the settings -->
 <h1 id="title"></h1>
-<p class="hint">1 = Today, 2 = Week, left/right arrows = change day. Returns to Today after 20 seconds.</p>
+<p class="hint" id="hint"></p>   <!-- CHANGED (step 7a): the hint is filled in by the script, and hidden on floor TVs -->
 <div id="board"></div>
+<div id="touchbar"></div>   <!-- NEW (step 7c): buttons are added here by the script when touch is on -->
 <div id="status"></div>
+<div id="warning" class="error"></div>   <!-- NEW (step 6): data problems appear here -->
 
 <!-- CHANGED (step 4): the secret.js line is gone. The page no longer knows the token. -->
 
 <script>
 // CHANGED (step 4): the base and table IDs moved to the server function (functions/api/schedule.js).
 
-const techs = ["Tech A", "Tech B", "Tech C"];
-const DAY_START = 7;
-const DAY_END = 19;
+// CHANGED (step 8): these three used to be typed here with "const" (a value that never changes).
+// They are now "let" (a value that can change), starting with safe defaults, and are filled in from
+// the server's "settings" as soon as the first answer arrives. That is how one page can serve any workshop.
+let techs = [];
+let DAY_START = 7;
+let DAY_END = 19;
 
 // NEW: the jobs are no longer typed in here. This empty list is filled from Airtable.
 let allocations = [];
 let leaveList = [];   // NEW (step 5b): days off, filled from the server
+let taskList = [];    // NEW (step 7b): the runners' tasks, filled from the server
+let parkedList = [];  // NEW (step 9): cars on long term hold, filled from the server
 
 // NEW: which day the Today screen shows. new Date() with nothing inside = right now.
 let showDate = new Date();
@@ -65,8 +96,38 @@ let showDate = new Date();
 // Now it calls OUR address, /api/schedule. A web address starting with "/" means
 // "on the same website as this page", e.g. https://schedule.alt108.com/api/schedule
 // Our Cloudflare function answers it, holding the token safely on the server.
+// NEW (step 6): read the access key out of the page address.
+// If the address is https://schedule.alt108.com/?key=abc123 then
+// window.location.search is "?key=abc123", and URLSearchParams lets us ask for "key".
+const params = new URLSearchParams(window.location.search);   // CHANGED (step 7a): keep the parsed address so we can ask it several things
+const ACCESS_KEY = params.get("key") || "";
+
+// NEW (step 7a): WHICH SCREEN IS THIS TV?
+// Every TV opens the same website, but with a different label on the end:
+//   ?key=...&screen=floor    workshop floor: today's jobs, always returns to Today
+//   ?key=...&screen=office   office: starts on the week view, always returns to the week
+//   ?key=...&screen=runners  runners: today's support tasks for each runner
+// No label means "floor". The label is just text, so a new kind of screen later
+// (runners) only needs one more word here.
+// CHANGED (step 7b): a third kind of screen, "runners".
+const screenParam = params.get("screen");
+const SCREEN = (screenParam === "office" || screenParam === "runners") ? screenParam : "floor";
+
+// NEW (step 7c): add &touch=1 to the address to show on-screen buttons (for tablets and touchscreens).
+const TOUCH = params.get("touch") === "1";
+
+// NEW (step 7a): the "home" a screen returns to after 20 seconds of nobody touching it.
+function goHome() {
+  showDate = new Date();                       // back to the real today
+  if (SCREEN === "office") showWeek();
+  else if (SCREEN === "runners") showRunners();   // NEW (step 7b)
+  else showToday();
+}
+
 async function loadSchedule() {
-  const response = await fetch("/api/schedule");   // no token, no headers needed any more
+  // CHANGED (step 6): we now send the key along. encodeURIComponent makes sure odd
+  // characters in the key can't break the web address.
+  const response = await fetch("/api/schedule?key=" + encodeURIComponent(ACCESS_KEY));
   const data = await response.json();
 
   // If the server sent an error message instead of data, show it.
@@ -74,6 +135,18 @@ async function loadSchedule() {
 
   // NEW (step 5b): keep the leave list too. "|| []" means "use an empty list if the server sent none".
   leaveList = data.leave || [];
+  taskList  = data.tasks || [];   // NEW (step 7b)
+  parkedList = data.parked || [];  // NEW (step 9)
+
+  // NEW (step 8): apply this workshop's settings. "if (x)" skips the block when x is missing.
+  const settings = data.settings;
+  if (settings) {
+    techs     = settings.techs;
+    DAY_START = settings.dayStart;
+    DAY_END   = settings.dayEnd;
+    document.title = settings.workshopName + " schedule";                  // the browser tab's title
+    document.getElementById("brand").textContent = settings.workshopName;  // the small name above the screen title
+  }
 
   console.log("Our server sent:", data);   // press F12 > Console to see it
 
@@ -165,9 +238,62 @@ function leaveFor(tech, date) {
   return leaveList.find(l => l.tech === tech && l.start <= key && key <= l.end);
 }
 
+// NEW (step 6): DATA CHECK. A slice is one tech's work on ONE day, so it should start and end
+// on the same day. If it doesn't (a typing slip in Airtable) we list it so the admin sees it.
+// filter() keeps the slices that fail the test; map() turns each into a short piece of text.
+function dataProblems() {
+  return allocations
+    .filter(a => !sameDay(a.start, a.end))
+    .map(a => a.text.split(" //")[0] + " (" + a.tech + ", " + niceDate(a.start) + ") ends on a different day");
+}
+
+// NEW (step 9): how many whole days ago was a date? Dates arrive as text like "2026-11-27".
+// Adding "T00:00:00" makes the browser read it as midnight in OUR time zone (without it, a bare date
+// is read as UTC and can be a day out). Subtracting two Dates gives milliseconds; 86,400,000 ms = 1 day.
+function daysSince(dateText) {
+  const then = new Date(dateText + "T00:00:00");
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  return Math.round((startOfToday - then) / 86400000);
+}
+
+// NEW (step 9): THE LONG TERM HOLD LIST, drawn under the week on the office screen.
+// It returns a piece of HTML text; showWeek() adds it to the page.
+function holdListHtml() {
+  let html = '<div class="holdtitle">Long term hold (' + parkedList.length + ')</div>';
+  if (parkedList.length === 0) return html + '<span class="tag info">No cars on hold</span>';
+
+  for (const p of parkedList) {
+    // The job text looks like "15309 // Tom // CX-5 // Gearbox rebuild // parked": show number, customer and car.
+    const parts = p.text.split(" // ");
+    let html2 = '<div class="parkcard"><b>' + parts[0] + ' ' + (parts[1] || "") + ' ' + (parts[2] || "") + '</b>';
+    if (p.reason) html2 += '<small>' + p.reason + '</small>';
+    if (p.yard)   html2 += '<small>Parked: ' + p.yard + '</small>';
+
+    // Expected back: red if the date has already passed (daysSince is more than 0).
+    if (p.expectedBack) {
+      const late = daysSince(p.expectedBack) > 0;
+      html2 += '<small class="' + (late ? "late" : "") + '">Expected back ' + p.expectedBack + (late ? " (overdue)" : "") + '</small>';
+    }
+    // Last contacted: red if more than 14 days ago.
+    if (p.lastContacted) {
+      const days = daysSince(p.lastContacted);
+      html2 += '<small class="' + (days > 14 ? "late" : "") + '">Last contacted ' + days + ' days ago</small>';
+    } else {
+      html2 += '<small class="late">Never contacted</small>';
+    }
+    if (p.todo)    html2 += '<small class="late">' + p.todo + '</small>';
+    if (p.chasing) html2 += '<small>Chasing: ' + p.chasing + '</small>';
+    html2 += '</div>';
+    html += html2;
+  }
+  return html;
+}
+
 // ---------- 3. DRAWING THE SCREENS ----------
 
-let currentScreen = "today";
+// CHANGED (step 7b): three possible starting screens now: "week", "runners" or "today".
+let currentScreen = SCREEN === "office" ? "week" : SCREEN === "runners" ? "runners" : "today";
 
 function showToday() {
   currentScreen = "today";
@@ -200,7 +326,10 @@ function showToday() {
     html += '<div class="row"><div class="name">' + tech + notes + '</div><div class="' + trackClass + '" style="height:' + trackH + 'px">';
     for (const a of myJobs) {
       const left = toPercent(toHours(a.start));
-      const width = toPercent(toHours(a.end)) - left;
+      // CHANGED (step 6): if the end is on a different day, draw to the end of the working
+      // day instead of using the end's clock time (which would give a tiny or negative width).
+      const endHours = sameDay(a.start, a.end) ? toHours(a.end) : DAY_END;
+      const width = toPercent(endHours) - left;
       const cls = a.overrun ? "overrun" : a.status;
       const top = 4 + a.lane * (LANE_H + 4);            // NEW: lane 0 at the top, lane 1 below it...
       html += '<div class="bar ' + cls + '" style="left:' + left + '%; width:' + width + '%; top:' + top + 'px; height:' + LANE_H + 'px">' + a.text + '</div>';
@@ -243,11 +372,51 @@ function showWeek() {
     }
     html += '</div></div>';
   }
+  html += holdListHtml();   // NEW (step 9): the Long Term Hold list sits under the week
+  document.getElementById("board").innerHTML = html;
+}
+
+// NEW (step 7b): THE RUNNERS' SCREEN. One row per runner, one card per task for the chosen day.
+function showRunners() {
+  currentScreen = "runners";
+  document.getElementById("title").textContent = "Runners: " + niceDate(showDate);
+
+  const today = dateKey(showDate);   // e.g. "2026-12-09", same format as the task dates
+  const todays = taskList.filter(t => t.date === today);
+
+  // Work out who gets a row: every runner who has ANY task, so a runner with nothing
+  // today still shows "No tasks" instead of vanishing. A Set keeps each name only once.
+  // "[...set]" turns the Set back into a normal list, and sort() puts it in A-Z order.
+  const names = [...new Set(taskList.map(t => t.runner || "Unassigned"))].sort();
+
+  let html = "";
+  for (const name of names) {
+    const mine = todays.filter(t => (t.runner || "Unassigned") === name);
+    html += '<div class="row runnerrow"><div class="name">' + name + '</div><div>';
+    if (mine.length === 0) html += '<span class="tag info">No tasks</span>';
+    for (const t of mine) {
+      // Turn the status words into CSS class names: "Doing" -> "doing", "Done" -> "done", anything else -> plain.
+      const cls = t.status === "Doing" ? "doing" : t.status === "Done" ? "done" : "";
+      // The job label looks like "15302 // Sam // Hilux // Service // 3.5h". We show just the
+      // job number and the car (parts 0 and 2 after splitting on " // ").
+      let jobText = "";
+      if (t.job) {
+        const parts = t.job.split(" // ");
+        jobText = '<small>' + parts[0] + (parts[2] ? ' ' + parts[2] : '') + '</small>';
+      }
+      html += '<div class="task ' + cls + '">' + t.text + jobText + '</div>';
+    }
+    html += '</div></div>';
+  }
+  if (names.length === 0) html = '<p class="hint">No support tasks yet.</p>';
   document.getElementById("board").innerHTML = html;
 }
 
 function redraw() {
-  if (currentScreen === "today") showToday(); else showWeek();
+  // CHANGED (step 7b): three screens now, so we choose with if / else if.
+  if (currentScreen === "today") showToday();
+  else if (currentScreen === "runners") showRunners();
+  else showWeek();
 }
 
 
@@ -257,38 +426,111 @@ document.addEventListener("keydown", function (event) {
   if (event.key === "1") showToday();
   if (event.key === "2") showWeek();
   // NEW: arrow keys move one day back or forward
-  if (event.key === "ArrowLeft")  { showDate.setDate(showDate.getDate() - 1); redraw(); }
-  if (event.key === "ArrowRight") { showDate.setDate(showDate.getDate() + 1); redraw(); }
+  if (event.key === "ArrowLeft")  changeDay(-1);   // CHANGED (step 7c): the day-moving code now lives in changeDay()
+  if (event.key === "ArrowRight") changeDay(1);
   restartIdleTimer();
 });
+
+// NEW (step 7c): move the chosen day forward or back. The arrow keys AND the touch buttons both use this,
+// so the logic lives in ONE place. (Rule of thumb from step 5b: if two things need the same code, make it a function.)
+function changeDay(delta) {
+  showDate.setDate(showDate.getDate() + delta);   // delta is -1 or +1
+  redraw();
+}
+
+// NEW (step 7c): TOUCH BUTTONS.
+// A "click handler" is a function we hand to the browser saying "run this when the button is pressed".
+// addEventListener("click", ...) does that, the same way our keydown listener reacts to the keyboard.
+function addTouchButton(label, action) {
+  const button = document.createElement("button");   // create a <button> element in memory
+  button.textContent = label;                        // the words on the button
+  button.addEventListener("click", function () {
+    action();               // do what the button says (e.g. show the week)
+    restartIdleTimer();     // a touch counts as activity, so the 20-second countdown starts again
+  });
+  document.getElementById("touchbar").appendChild(button);   // put it on the page
+}
+
+if (TOUCH) {
+  addTouchButton("◀ Day",  function () { changeDay(-1); });
+  addTouchButton("Today",  function () { showDate = new Date(); showToday(); });
+  addTouchButton("Week",   function () { showWeek(); });
+  addTouchButton("Runners", function () { showRunners(); });
+  addTouchButton("Day ▶",  function () { changeDay(1); });
+}
 
 let idleTimer;
 function restartIdleTimer() {
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(function () {
-    showDate = new Date();   // NEW: also jump back to the real today
-    showToday();
-  }, 20 * 1000);
+  // CHANGED (step 7a): was "showToday()" for every screen; now each screen returns to ITS OWN home.
+  idleTimer = setTimeout(goHome, 20 * 1000);
 }
 
 
 // ---------- NEW: 5. LOAD, DRAW, AND REFRESH EVERY MINUTE ----------
 
+// NEW (step 7c): STALE-SCREEN WARNING.
+// A TV that silently shows yesterday's schedule is worse than one that says "I'm out of date".
+// So we remember when the last SUCCESSFUL refresh happened, and a separate clock checks it.
+let lastSuccess = new Date();   // starts as "now" so a brand-new page gets a few minutes' grace
+let lastError = "";             // the reason the most recent refresh failed, if it did
+const STALE_AFTER_MINUTES = 3;  // refresh runs every minute, so 3 means about 3 missed refreshes in a row
+
+function checkFreshness() {
+  const ageMinutes = (new Date() - lastSuccess) / 60000;   // subtracting two Dates gives milliseconds; /60000 makes minutes
+  const banner = document.getElementById("stale");
+  if (ageMinutes >= STALE_AFTER_MINUTES) {
+    banner.style.display = "block";   // show the red banner
+    // textContent (not innerHTML) so nothing in an error message can ever run as code.
+    banner.textContent = "⚠ No new data for " + Math.floor(ageMinutes) + " min. This screen may be out of date"
+      + " (last good update " + lastSuccess.toLocaleTimeString("en-AU") + ")."
+      + (lastError ? "  " + lastError : "");
+  } else {
+    banner.style.display = "none";    // all fine: hide it
+  }
+}
+
 async function refresh() {
   // try { ... } catch (err) { ... } means: try the risky part; if anything goes wrong,
   // jump to catch instead of the whole page crashing.
   try {
-    await loadSchedule();   // CHANGED (step 4): was loadFromAirtable()
+    await loadSchedule();
     redraw();
+    lastSuccess = new Date();   // NEW (step 7c): remember this success
+    lastError = "";             // NEW (step 7c): forget old errors
     document.getElementById("status").textContent =
-      "Last updated " + new Date().toLocaleTimeString("en-AU") + "  |  " + allocations.length + " time slices";
+      "Last updated " + lastSuccess.toLocaleTimeString("en-AU") + "  |  " + allocations.length + " time slices";
+
+    // Show data problems (textContent, not innerHTML, so text from Airtable can never act as code).
+    const problems = dataProblems();
+    document.getElementById("warning").textContent =
+      problems.length ? "⚠ Check Airtable: " + problems.join("; ") : "";
   } catch (err) {
-    document.getElementById("status").innerHTML = '<span class="error">' + err.message + '</span>';
+    // CHANGED (step 7c): a failed refresh no longer wipes the screen. The old schedule stays
+    // visible and checkFreshness() decides when to shout. We only remember the reason.
+    // (On a "Failed to fetch" error the wifi is usually down; on a 401 the key is wrong.)
+    lastError = err.message;
+    console.log("Refresh failed:", err.message);
+    // A brand-new page with no data yet has nothing to show, so say why right away.
+    if (allocations.length === 0) {
+      document.getElementById("status").innerHTML = '<span class="error">' + err.message.replace(/</g, "&lt;") + '</span>';
+    }
   }
+  checkFreshness();
 }
+
+if (!ACCESS_KEY) {
+  // No key in the address, so explain instead of showing a confusing error.
+  document.getElementById("status").innerHTML = '<span class="error">No access key. Open this page with ?key=YOUR-KEY on the end of the address.</span>';
+}
+// NEW (step 7a): the key hint only makes sense where someone can press keys (the office).
+document.getElementById("hint").textContent = SCREEN === "office"
+  ? "1 = Today, 2 = Week, left/right arrows = change day. Returns to the week after 20 seconds."
+  : "";
 
 refresh();                          // once when the page opens
 setInterval(refresh, 60 * 1000);    // then every minute
+setInterval(checkFreshness, 10 * 1000);   // NEW (step 7c): check the age every 10 seconds, even if refresh itself is stuck
 </script>
 </body>
 </html>

@@ -1,10 +1,29 @@
 {
-  // NEW FILE: tells Cloudflare what this project is.
-  // Think of it as the label on the shop door.
+  // CHANGED (step 8): the "vars" block is NEW. These are THIS WORKSHOP'S SETTINGS.
+  //
+  // WHY: until now the base ID, table IDs, technician names and working hours were typed inside the
+  // code. To sell the schedule to another workshop you would have to dig through the code to change them.
+  // Now the code is the same for every workshop and ONLY THIS BLOCK changes. A new workshop = a copy of
+  // the project with a different "vars" block, its own Airtable base and its own secrets.
+  //
+  // Analogy: the code is a kitchen, the settings are the recipe card taped to the wall.
+  // These are NOT secrets (they are just names and IDs), so they live in the repository.
+  // Secrets (AIRTABLE_TOKEN, SCREEN_KEY) stay in Cloudflare and in .dev.vars.
   "name": "workshop-schedule",          // must match the project name in the dashboard
   "main": "src/worker.js",              // the shop assistant (our code)
   "compatibility_date": "2026-12-01",   // pins Cloudflare's behaviour to this date
   "assets": {
     "directory": "./public"             // the shelves: index.html and other plain files
+  },
+  "vars": {
+    "WORKSHOP_NAME": "Demo Workshop",           // shown at the top of every screen
+    "BASE_ID": "applrSFvpaWNtbLqK",             // the Airtable base for this workshop
+    "STAFF_TABLE_ID": "tblMkdPyMLWopCr63",      // Staff (who counts as a technician)
+    "ALLOCATIONS_TABLE_ID": "tblRbZB4Zcl1IjDfz",
+    "LEAVE_TABLE_ID": "tblJ0THVjoPvgD5mI",
+    "TASKS_TABLE_ID": "tblognufh33OuZToA",      // Support tasks
+    "JOBS_TABLE_ID": "tblTXzhOmmHs3zH50",       // NEW (step 9): Jobs (needed for the Long Term Hold list)
+    "DAY_START": "7",                           // first hour shown on the floor screen (7 = 7am)
+    "DAY_END": "19"                             // last hour shown (19 = 7pm). Text in quotes, the Worker turns it into a number
   }
 }
