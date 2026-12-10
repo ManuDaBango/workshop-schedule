@@ -15,13 +15,24 @@
   /* CHANGED (step 5): top and height are no longer fixed here. JavaScript sets them per bar, so overlapping bars sit in separate lanes. */
   .bar   { position: absolute; border-radius: 6px; padding: 6px 8px;
            font-size: 15px; overflow: hidden; white-space: nowrap; box-sizing: border-box; background: #1f7a8c; }
-  .bar.ready   { background: #3e8e5a; }
-  .bar.waiting { background: #f28c28; }
+  /* CHANGED (step 10): one colour per status instead of just ready / waiting / everything else.
+     The class names here must match the words returned by statusToClass() below. */
+  .bar.booked     { background: #6b7b88; }                    /* Booked: grey, not yet started */
+  .bar.arrived    { background: #3b7dd8; }                    /* Arrived: blue, car is on site */
+  .bar.inprogress { background: #1f7a8c; }                    /* In progress: teal, being worked on */
+  .bar.approval   { background: #d4a72c; color: #1b2a36; }    /* Waiting on approval: yellow (dark text so it is readable) */
+  .bar.parts      { background: #f28c28; }                    /* Waiting on parts: orange */
+  .bar.ready      { background: #3e8e5a; }                    /* Ready: green */
+  .bar.collected  { background: #2b4a3a; color: #a9c9b5; }    /* Collected: dim green, stays visible so past work shows */
+  .bar.parked     { background: #7a5cc7; }                    /* Parked: purple */
   /* NEW: overrun slices get a dashed orange outline instead of a solid colour */
   .bar.overrun { background: transparent; border: 2px dashed #f28c28; color: #f8c08a; }
   .now   { position: absolute; top: 0; bottom: 0; width: 3px; background: #ff5a4f; }
   .chip  { background: #1f7a8c; border-radius: 6px; padding: 8px 10px; margin: 0 8px 6px 0; font-size: 15px; display: inline-block; }
-  .chip.ready { background: #3e8e5a; } .chip.waiting { background: #f28c28; }
+  /* CHANGED (step 10): the small runner chips use the same colours as the bars */
+  .chip.booked { background: #6b7b88; }  .chip.arrived { background: #3b7dd8; }  .chip.inprogress { background: #1f7a8c; }
+  .chip.approval { background: #d4a72c; color: #1b2a36; }  .chip.parts { background: #f28c28; }
+  .chip.ready { background: #3e8e5a; }  .chip.collected { background: #2b4a3a; color: #a9c9b5; }  .chip.parked { background: #7a5cc7; }
   .chip.overrun { background: transparent; border: 2px dashed #f28c28; }
   /* NEW: a message box for errors and the "last updated" time */
   /* NEW (step 5b): clash and leave styling */
@@ -165,10 +176,23 @@ async function loadSchedule() {
 }
 
 // Turn an Airtable status into one of our CSS colour names.
+// CHANGED (step 10): a lookup table instead of a chain of ifs.
+// Analogy: a paint chart. Left side = the status word in Airtable, right side = the paint code (CSS class).
+// To add or rename a status later, you only add one line here and one colour line in the CSS above.
+const STATUS_CLASSES = {
+  "Booked":              "booked",
+  "Arrived":             "arrived",
+  "In progress":         "inprogress",
+  "Waiting on approval": "approval",
+  "Waiting on parts":    "parts",
+  "Ready":               "ready",
+  "Collected":           "collected",
+  "Parked":              "parked"
+};
+
 function statusToClass(status) {
-  if (status === "Ready") return "ready";
-  if (status === "Waiting on parts" || status === "Waiting on approval") return "waiting";
-  return "booked";
+  // If Airtable sends a status we do not know (or none), fall back to grey "booked".
+  return STATUS_CLASSES[status] || "booked";
 }
 
 
@@ -353,21 +377,37 @@ function showWeek() {
   const monday = new Date(showDate);
   const daysSinceMonday = (showDate.getDay() + 6) % 7;   // Mon=0, Tue=1 ... Sun=6
   monday.setDate(showDate.getDate() - daysSinceMonday);
+  monday.setHours(0, 0, 0, 0);                            // CHANGED (step 11): start of Monday, so a job at 8am counts as inside the week
   document.getElementById("title").textContent = "Week starting " + niceDate(monday);
+
+  // NEW (step 11): the edges of the week we are showing.
+  // A week is "Monday 00:00 up to (but not including) next Monday 00:00".
+  const nextMonday = new Date(monday);
+  nextMonday.setDate(monday.getDate() + 7);
+  // Leave dates are plain text like "2026-12-09", so for leave we compare text keys instead of Date objects.
+  const weekFirstKey = dateKey(monday);
+  const lastDay = new Date(nextMonday);
+  lastDay.setDate(nextMonday.getDate() - 1);              // the Sunday
+  const weekLastKey = dateKey(lastDay);
 
   let html = "";
   for (const tech of techs) {
     // Keep this tech's jobs, then sort() them by start time (earliest first).
+    // CHANGED (step 11): also keep ONLY jobs that start inside this week. Before, every job ever booked was listed,
+    // which is why changing the week changed the title but not the cars.
     const myJobs = allocations
-      .filter(a => a.tech === tech)
+      .filter(a => a.tech === tech && a.start >= monday && a.start < nextMonday)
       .sort((x, y) => x.start - y.start);
     html += '<div class="row"><div class="name">' + tech + '</div><div>';
+    // NEW (step 11): say so when there is nothing, so an empty row does not look broken.
+    const myLeave = leaveList.filter(l => l.tech === tech && l.start <= weekLastKey && l.end >= weekFirstKey);   // NEW (step 11): only leave that touches this week
+    if (myJobs.length === 0 && myLeave.length === 0) html += '<span class="tag info">Nothing booked this week</span>';
     for (const a of myJobs) {
       const cls = a.overrun ? "overrun" : a.status;
       html += '<span class="chip ' + cls + '">' + niceDate(a.start) + ': ' + a.text + '</span>';
     }
     // NEW (step 5b): grey chips for this tech's leave, so days off are visible on the week screen.
-    for (const l of leaveList.filter(l => l.tech === tech)) {
+    for (const l of myLeave) {   // CHANGED (step 11): was every leave row ever; now only this week's
       html += '<span class="chip leavechip">' + l.type + ': ' + l.start + (l.end !== l.start ? ' to ' + l.end : '') + '</span>';
     }
     html += '</div></div>';
@@ -434,7 +474,9 @@ document.addEventListener("keydown", function (event) {
 // NEW (step 7c): move the chosen day forward or back. The arrow keys AND the touch buttons both use this,
 // so the logic lives in ONE place. (Rule of thumb from step 5b: if two things need the same code, make it a function.)
 function changeDay(delta) {
-  showDate.setDate(showDate.getDate() + delta);   // delta is -1 or +1
+  // CHANGED (step 11): on the week screen one press moves a whole week (7 days); on the other screens, one day.
+  const step = currentScreen === "week" ? 7 : 1;
+  showDate.setDate(showDate.getDate() + delta * step);   // delta is -1 or +1
   redraw();
 }
 
@@ -452,11 +494,11 @@ function addTouchButton(label, action) {
 }
 
 if (TOUCH) {
-  addTouchButton("◀ Day",  function () { changeDay(-1); });
+  addTouchButton("◀ Back",  function () { changeDay(-1); });
   addTouchButton("Today",  function () { showDate = new Date(); showToday(); });
   addTouchButton("Week",   function () { showWeek(); });
   addTouchButton("Runners", function () { showRunners(); });
-  addTouchButton("Day ▶",  function () { changeDay(1); });
+  addTouchButton("Next ▶",  function () { changeDay(1); });
 }
 
 let idleTimer;
@@ -525,7 +567,7 @@ if (!ACCESS_KEY) {
 }
 // NEW (step 7a): the key hint only makes sense where someone can press keys (the office).
 document.getElementById("hint").textContent = SCREEN === "office"
-  ? "1 = Today, 2 = Week, left/right arrows = change day. Returns to the week after 20 seconds."
+  ? "1 = Today, 2 = Week, left/right arrows = change day (or week, on the week screen). Returns to the week after 20 seconds."
   : "";
 
 refresh();                          // once when the page opens
