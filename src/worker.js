@@ -163,8 +163,14 @@ async function handleSchedule(env) {
     techs:    techs
   };
 
+  // NEW (step 12): the ID of the code version that is running right now.
+  // env.CF_VERSION_METADATA exists on Cloudflare (see wrangler.jsonc). On a laptop it may be missing,
+  // so we check it exists first; "" means "no version known" and the page then simply never auto-reloads.
+  const version = env.CF_VERSION_METADATA && env.CF_VERSION_METADATA.id ? env.CF_VERSION_METADATA.id : "";
+
   // CHANGED (step 9): the answer now also carries "parked".
-  return jsonReply({ settings: settings, slices: slices, leave: leave, tasks: tasks, parked: parked, fetchedAt: new Date().toISOString() }, 200);
+  // CHANGED (step 12): ...and "version".
+  return jsonReply({ settings: settings, slices: slices, leave: leave, tasks: tasks, parked: parked, version: version, fetchedAt: new Date().toISOString() }, 200);
 }
 
 function firstItem(list) {

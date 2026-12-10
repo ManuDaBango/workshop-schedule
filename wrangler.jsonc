@@ -15,6 +15,9 @@
   "assets": {
     "directory": "./public"             // the shelves: index.html and other plain files
   },
+  // NEW (step 12): asks Cloudflare to tell the Worker which version of the code is running.
+  // Every deploy gets a new version ID, so a changed ID means "new code has been published".
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "vars": {
     "WORKSHOP_NAME": "Demo Workshop",           // shown at the top of every screen
     "BASE_ID": "applrSFvpaWNtbLqK",             // the Airtable base for this workshop

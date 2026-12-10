@@ -95,6 +95,7 @@ let DAY_END = 19;
 let allocations = [];
 let leaveList = [];   // NEW (step 5b): days off, filled from the server
 let taskList = [];    // NEW (step 7b): the runners' tasks, filled from the server
+let knownVersion = "";  // NEW (step 12): the code version this page was loaded with (see loadSchedule)
 let parkedList = [];  // NEW (step 9): cars on long term hold, filled from the server
 
 // NEW: which day the Today screen shows. new Date() with nothing inside = right now.
@@ -160,6 +161,16 @@ async function loadSchedule() {
   }
 
   console.log("Our server sent:", data);   // press F12 > Console to see it
+
+  // NEW (step 12): AUTO-RELOAD AFTER A NEW VERSION IS PUBLISHED.
+  // The first answer tells us which version of the code we were loaded with. On every later minute,
+  // if the server reports a DIFFERENT version, new code has been published, so we reload the page
+  // (like pressing F5) and the screen picks up the new code by itself.
+  // It cannot loop: after the reload, the "first answer" is already the new version.
+  if (data.version) {
+    if (!knownVersion) knownVersion = data.version;
+    else if (data.version !== knownVersion) location.reload();
+  }
 
   // The server already tidied each row into a simple card.
   // We only need to turn the start and end text into Date objects, and the status into a colour.
