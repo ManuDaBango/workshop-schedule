@@ -578,7 +578,7 @@ if (!ACCESS_KEY) {
 }
 // NEW (step 7a): the key hint only makes sense where someone can press keys (the office).
 document.getElementById("hint").textContent = SCREEN === "office"
-  ? "1 = Today, 2 = Week, left/right arrows = change day (or week, on the week screen). Returns to the week after 20 seconds."
+  ? "1 = Daily, 2 = Week, left/right arrows = change day (or week, on the week screen). Returns to the week after 20 seconds."
   : "";
 
 refresh();                          // once when the page opens
