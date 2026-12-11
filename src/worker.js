@@ -152,6 +152,22 @@ async function handleSchedule(env) {
       };
     });
 
+  // NEW (step 16): JOBS WAITING TO BE ALLOCATED. The same rule as the "To allocate" page in Airtable:
+  // a job that is Booked or Arrived and has NO time slice yet (its "Allocations" link list is empty).
+  // Oldest booking first. These have no date or technician, so they appear on no day of the schedule;
+  // the office screen shows them as one strip instead. Only the job label is sent (no phone numbers).
+  const unallocated = jobRows
+    .filter(function (r) {
+      const f = r.fields;
+      const hasSlice = f["Allocations"] && f["Allocations"].length > 0;
+      return !hasSlice && f["Job"] && (f["Status"] === "Booked" || f["Status"] === "Arrived");
+    })
+    .sort((a, b) => (a.fields["Booked date"] || "9999").localeCompare(b.fields["Booked date"] || "9999"))
+    .map(function (r) {
+      const f = r.fields;
+      return { text: f["Job"], booked: f["Booked date"] || "", status: f["Status"], estHours: f["Est hours"] || "" };
+    });
+
   // NEW (step 8): WHO GETS A ROW ON THE SCREENS. Instead of a list typed into the page,
   // we take everyone in Staff whose Role is "Technician" and who is Active.
   // filter() keeps the matches, map() keeps just the name, sort() puts them A to Z.
@@ -168,6 +184,7 @@ async function handleSchedule(env) {
     workshopName: env.WORKSHOP_NAME || "Workshop",
     dayStart: Number(env.DAY_START) || 7,
     dayEnd:   Number(env.DAY_END) || 19,
+    allocateUrl: env.ALLOCATE_URL || "",     // NEW (step 16): where the "Open the Allocate form" button goes
     techs:    techs
   };
 
@@ -178,7 +195,7 @@ async function handleSchedule(env) {
 
   // CHANGED (step 9): the answer now also carries "parked".
   // CHANGED (step 12): ...and "version".
-  return jsonReply({ settings: settings, slices: slices, leave: leave, tasks: tasks, parked: parked, version: version, fetchedAt: new Date().toISOString() }, 200);
+  return jsonReply({ settings: settings, slices: slices, leave: leave, tasks: tasks, parked: parked, unallocated: unallocated, version: version, fetchedAt: new Date().toISOString() }, 200);
 }
 
 // NEW (step 15): read ONE record by its ID (fetchAllRecords reads a whole table; this reads a single row).
@@ -223,16 +240,18 @@ async function handleBooking(env, url) {
     const job = jobId ? await fetchOne(env.BASE_ID, env.JOBS_TABLE_ID, jobId, token) : null;
     const jf = job ? job.fields : {};
 
-    // The customer and the vehicle are independent of each other, so we ask for both AT THE SAME TIME
-    // (Promise.all waits for both) instead of one after the other. Faster for the person waiting.
-    const customerId = firstItem(jf["Customer"]);
-    const vehicleId  = firstItem(jf["Vehicle"]);
-    const [customer, vehicle] = await Promise.all([
-      customerId ? fetchOne(env.BASE_ID, env.CUSTOMERS_TABLE_ID, customerId, token) : null,
-      vehicleId  ? fetchOne(env.BASE_ID, env.VEHICLES_TABLE_ID, vehicleId, token)   : null
-    ]);
-    const cf = customer ? customer.fields : {};
+    // CHANGED (step 15b): HOW WE FIND THE CUSTOMER. Two routes, tried in this order:
+    //   1. the Job's own Customer link (filled in by the booking form's automation), else
+    //   2. the Vehicle's Customer link (a car belongs to a customer: Job -> Vehicle -> Customer).
+    // Route 2 is what finds the customer for older jobs, and for jobs whose customers come from an imported
+    // customer list, where the car (rego) is linked to its owner but nobody has linked each job to the customer.
+    // So the vehicle is fetched FIRST, because we may need it to find the customer.
+    const vehicleId = firstItem(jf["Vehicle"]);
+    const vehicle = vehicleId ? await fetchOne(env.BASE_ID, env.VEHICLES_TABLE_ID, vehicleId, token) : null;
     const vf = vehicle ? vehicle.fields : {};
+    const customerId = firstItem(jf["Customer"]) || firstItem(vf["Customer"]);
+    const customer = customerId ? await fetchOne(env.BASE_ID, env.CUSTOMERS_TABLE_ID, customerId, token) : null;
+    const cf = customer ? customer.fields : {};
 
     // A booking made with the booking form has the customer's details typed on the Job itself; older ones
     // live in the Customers and Vehicles tables. "a || b" = use a, and if it is empty use b.

@@ -28,6 +28,9 @@
     "JOBS_TABLE_ID": "tblTXzhOmmHs3zH50",       // NEW (step 9): Jobs (needed for the Long Term Hold list)
     "CUSTOMERS_TABLE_ID": "tblYmkcEsKi02FqDj",  // NEW (step 15): Customers (name, mobile, notes for the booking details box)
     "VEHICLES_TABLE_ID": "tblyTtJO80YUEgeQF",   // NEW (step 15): Vehicles (rego, make, model for the booking details box)
+    // NEW (step 16): the web address of your Airtable "Allocate" form. The office screen's "To allocate" box links here.
+    // Not a secret (the form still needs an Airtable login or the form's own sharing rules). Replace it with the link you use.
+    "ALLOCATE_URL": "https://airtable.com/applrSFvpaWNtbLqK/pagDWm6c3WM8zd9S3/form",
     "DAY_START": "7",                           // first hour shown on the floor screen (7 = 7am)
     "DAY_END": "19"                             // last hour shown (19 = 7pm). Text in quotes, the Worker turns it into a number
   }

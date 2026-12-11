@@ -95,6 +95,11 @@
                            border-radius: 8px; text-decoration: none; font-size: 16px; }
   .detailclose { position: absolute; top: 14px; right: 16px; background: #2d4558; color: white; border: 0; border-radius: 8px;
                  padding: 8px 12px; font-size: 16px; cursor: pointer; }
+  /* NEW (step 16): the slim amber "To allocate" strip at the top of the office screen. Click it for the list. */
+  .allocbar   { display: inline-block; margin: 0 0 10px; padding: 6px 12px; border-radius: 6px; background: #d4a72c; color: #1b2a36;
+                font-size: 16px; font-weight: bold; cursor: pointer; }
+  .detailcard .job { margin: 6px 0; padding: 8px 10px; background: #1b2a36; border-radius: 6px; font-size: 16px; }
+  .detailcard .job small { display: block; color: #9fb0bd; margin-top: 2px; }
   #status { color: #9fb0bd; margin-top: 16px; font-size: 14px; }
   .error  { color: #ff8a80; font-size: 18px; }
 </style>
@@ -129,6 +134,8 @@ let leaveList = [];   // NEW (step 5b): days off, filled from the server
 let taskList = [];    // NEW (step 7b): the runners' tasks, filled from the server
 let knownVersion = "";  // NEW (step 12): the code version this page was loaded with (see loadSchedule)
 let parkedList = [];  // NEW (step 9): cars on long term hold, filled from the server
+let unallocatedList = [];  // NEW (step 16): booked jobs with no time slice yet, filled from the server
+let allocateUrl = "";      // NEW (step 16): the Allocate form's web address, from the settings
 
 // NEW: which day the Today screen shows. new Date() with nothing inside = right now.
 let showDate = new Date();
@@ -236,11 +243,13 @@ function applyData(data) {
   leaveList = data.leave || [];
   taskList  = data.tasks || [];   // NEW (step 7b)
   parkedList = data.parked || [];  // NEW (step 9)
+  unallocatedList = data.unallocated || [];   // NEW (step 16)
 
   // NEW (step 8): apply this workshop's settings. "if (x)" skips the block when x is missing.
   const settings = data.settings;
   if (settings) {
     techs     = settings.techs;
+    allocateUrl = settings.allocateUrl || "";   // NEW (step 16)
     DAY_START = settings.dayStart;
     DAY_END   = settings.dayEnd;
     document.title = settings.workshopName + " schedule";                  // the browser tab's title
@@ -338,7 +347,12 @@ function makeDemoData() {
   ];
 
   return {
-    settings: { workshopName: "Demo Workshop (sample data)", dayStart: 7, dayEnd: 19, techs: names },
+    settings: { workshopName: "Demo Workshop (sample data)", dayStart: 7, dayEnd: 19, techs: names, allocateUrl: "" },
+    // NEW (step 16): two sample bookings waiting to be allocated
+    unallocated: [
+      { text: "Ruth Cole // Outlander // Brake pads // 2", booked: dateKey(addDays(today0, -1)), status: "Booked", estHours: 2 },
+      { text: "Pete Lang // Triton // Logbook service // 1.5", booked: dateKey(today0), status: "Arrived", estHours: 1.5 }
+    ],
     slices: slices, leave: leave, tasks: tasks, parked: parked, version: ""
   };
 }
@@ -623,10 +637,36 @@ document.addEventListener("click", function (event) {
   if (!event.target.closest) return;
   // clicking the Close button, or the dark area around the card, closes the box
   if (event.target.closest("[data-close]") || event.target.id === "detail") { closeDetail(); restartIdleTimer(); return; }
+  if (event.target.closest("[data-alloc]")) { openAllocateBox(); restartIdleTimer(); return; }   // NEW (step 16)
   if (!CAN_OPEN) return;
   const item = event.target.closest("[data-slice]");
   if (item && item.getAttribute("data-slice")) { openDetail(item.getAttribute("data-slice")); restartIdleTimer(); }
 });
+
+
+// ---------- NEW (step 16): THE "TO ALLOCATE" STRIP ----------
+// WHY: a booked job with no technician or time has no place on the schedule, so it is invisible until someone allocates it.
+// Unallocated jobs belong to no particular day, so ONE strip sits at the top of the office screen (week AND today views).
+// Floor and runner TVs never show it. Clicking it opens a box listing the jobs, with a button to the Allocate form.
+function unallocatedHtml() {
+  if (!(SCREEN === "office" || DEMO) || unallocatedList.length === 0) return "";
+  const n = unallocatedList.length;
+  return '<div class="allocbar" data-alloc="1">⚠ ' + n + (n === 1 ? ' job waiting' : ' jobs waiting') + ' to be allocated: click to see</div>';
+}
+
+function openAllocateBox() {
+  detailId = "alloc";   // any value that is not a booking id, so a late booking answer cannot overwrite this box
+  let html = '<h2>To allocate (' + unallocatedList.length + ')</h2>'
+           + '<div class="sub">Booked jobs with no technician or time yet. They are not on the schedule until allocated.</div><div class="sect">';
+  unallocatedList.forEach(function (u) {
+    html += '<div class="job">' + esc(u.text)
+          + '<small>' + esc(u.status) + (u.booked ? ' · booked ' + esc(u.booked) : '') + (u.estHours ? ' · est ' + esc(u.estHours) + ' h' : '') + '</small></div>';
+  });
+  html += '</div>';
+  if (allocateUrl) html += '<a class="openlink" href="' + esc(allocateUrl) + '" target="_blank" rel="noopener">Open the Allocate form</a>';
+  else html += '<div class="sub" style="margin-top:12px">' + (DEMO ? 'In the real system a button here opens your Airtable Allocate form.' : 'Set ALLOCATE_URL in wrangler.jsonc to show the Allocate form button.') + '</div>';
+  drawDetail(html);
+}
 
 // ---------- 3. DRAWING THE SCREENS ----------
 
@@ -637,7 +677,7 @@ function showToday() {
   currentScreen = "today";
   document.getElementById("title").textContent = "Today: " + niceDate(showDate);
 
-  let html = '<div class="row"><div class="name"></div><div class="ruler">';
+  let html = unallocatedHtml() + '<div class="row"><div class="name"></div><div class="ruler">';   // CHANGED (step 16): strip first
   for (let h = DAY_START; h <= DAY_END; h++) {
     html += '<span class="tick" style="left:' + toPercent(h) + '%">' + h + '</span>';
   }
@@ -707,7 +747,7 @@ function showWeek() {
   // CHANGED (step 14): ONE LINE PER DAY. Before, all of a technician's chips flowed together, so 3 days could share a line.
   // Now each technician is a block and each day (Mon to Fri) is its own line. Sat and Sun only appear if something is booked then.
   const todayKey = dateKey(new Date());
-  let html = "";
+  let html = unallocatedHtml();   // CHANGED (step 16): the "To allocate" strip sits above the week
   for (const tech of techs) {
     const myLeave = leaveList.filter(l => l.tech === tech && l.start <= weekLastKey && l.end >= weekFirstKey);
     html += '<div class="techblock"><div class="name">' + tech + '</div><div class="days">';
@@ -901,7 +941,7 @@ if (!ACCESS_KEY && !DEMO) {   // CHANGED (step 13): demo mode needs no key
 }
 // NEW (step 7a): the key hint only makes sense where someone can press keys (the office).
 document.getElementById("hint").textContent = SCREEN === "office"
-  ? "1 = Today, 2 = Week, left/right arrows = change day (or week, on the week screen). Click a car under Long term hold for details" + (CAN_OPEN ? ", or click any booking for the customer's details" : "") + ". Returns to the week after 20 seconds."
+  ? "1 = Today, 2 = Week, left/right arrows = change day (or week, on the week screen). Click a car under Long term hold for details" + (CAN_OPEN ? ", or click any booking for the customer's details" : "") + ". Click the amber strip for jobs waiting to be allocated" + ". Returns to the week after 20 seconds."
   : "";
 
 refresh();                          // once when the page opens
