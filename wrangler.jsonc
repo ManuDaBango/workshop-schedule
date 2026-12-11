@@ -26,6 +26,8 @@
     "LEAVE_TABLE_ID": "tblJ0THVjoPvgD5mI",
     "TASKS_TABLE_ID": "tblognufh33OuZToA",      // Support tasks
     "JOBS_TABLE_ID": "tblTXzhOmmHs3zH50",       // NEW (step 9): Jobs (needed for the Long Term Hold list)
+    "CUSTOMERS_TABLE_ID": "tblYmkcEsKi02FqDj",  // NEW (step 15): Customers (name, mobile, notes for the booking details box)
+    "VEHICLES_TABLE_ID": "tblyTtJO80YUEgeQF",   // NEW (step 15): Vehicles (rego, make, model for the booking details box)
     "DAY_START": "7",                           // first hour shown on the floor screen (7 = 7am)
     "DAY_END": "19"                             // last hour shown (19 = 7pm). Text in quotes, the Worker turns it into a number
   }

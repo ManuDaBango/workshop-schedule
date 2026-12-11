@@ -58,12 +58,43 @@
   #touchbar button { font-size: 22px; padding: 14px 22px; margin: 0 10px 10px 0; border: 0; border-radius: 8px;
                      background: #2d4558; color: white; }
   #touchbar button:active { background: #1f7a8c; }
-  /* NEW (step 9): the Long Term Hold cards on the office screen */
-  .holdtitle  { margin: 30px 0 12px; font-size: 24px; }
-  .parkcard   { display: inline-block; vertical-align: top; width: 360px; margin: 0 12px 12px 0; padding: 12px 14px;
-                border-radius: 8px; background: #3b3358; font-size: 18px; box-sizing: border-box; }
+  /* CHANGED (step 14): the Long Term Hold list is now ONE slim line of small tags. Click a tag to open its details. */
+  .holdbar    { margin-top: 18px; padding-top: 10px; border-top: 1px solid #2d4558; font-size: 15px; color: #9fb0bd; }
+  .holdbar b  { color: white; margin-right: 10px; font-size: 16px; }
+  .parktag    { display: inline-block; background: #3b3358; color: white; border-radius: 6px; padding: 4px 9px; margin: 0 6px 4px 0;
+                font-size: 14px; cursor: pointer; border: 2px solid transparent; }
+  .parktag.attention { border-color: #ff8a80; }      /* overdue or needs chasing: red outline */
+  .parktag.open      { background: #5a4b8a; }
+  .parkcard   { width: 360px; margin: 6px 0 0; padding: 12px 14px; border-radius: 8px; background: #3b3358; font-size: 18px; box-sizing: border-box; }
   .parkcard small { display: block; margin-top: 6px; font-size: 15px; color: #d6d0ee; }
   .parkcard .late { color: #ff8a80; font-weight: bold; }
+  /* NEW (step 14): the week view. One technician = one block. Inside it, ONE LINE PER DAY. */
+  .techblock  { display: flex; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid #2d4558; }
+  .techblock .name { width: 110px; padding-top: 4px; }
+  .days       { flex: 1; }
+  .dayline    { display: flex; align-items: flex-start; min-height: 30px; padding: 2px 0; }
+  .dayline.today { background: #22394a; border-radius: 6px; }
+  .daylabel   { width: 80px; flex-shrink: 0; color: #9fb0bd; font-size: 15px; padding: 6px 0 0 6px; }
+  .dayline .chip { padding: 4px 9px; margin: 0 6px 2px 0; font-size: 15px; }
+  /* NEW (step 15): the booking details box. A dark overlay over the whole screen with a card in the middle. */
+  .clickable  { cursor: pointer; }
+  #detail     { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6);
+                align-items: center; justify-content: center; z-index: 10; }
+  .detailcard { position: relative; width: 560px; max-width: 92vw; max-height: 92vh; overflow: auto; box-sizing: border-box;
+                background: #24384a; border-radius: 12px; padding: 22px 26px; font-size: 18px; box-shadow: 0 8px 40px rgba(0,0,0,0.6); }
+  .detailcard h2 { margin: 0 40px 2px 0; font-size: 28px; }
+  .detailcard .sub { color: #9fb0bd; margin-bottom: 4px; font-size: 16px; }
+  .detailcard .sect { margin-top: 12px; padding-top: 10px; border-top: 1px solid #2d4558; }
+  .detailcard h3 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #9fb0bd; }
+  .detailcard .line { margin: 3px 0; }
+  .detailcard .line span { display: inline-block; width: 100px; color: #9fb0bd; }
+  .detailcard a.call { color: #7fd1ff; font-size: 28px; font-weight: bold; text-decoration: none; }
+  .detailcard .alert { color: #ff8a80; font-weight: bold; }
+  .detailcard .note { background: #1b2a36; border-radius: 6px; padding: 8px 10px; margin-top: 6px; font-size: 16px; white-space: pre-wrap; }
+  .detailcard a.openlink { display: inline-block; margin-top: 16px; padding: 10px 16px; background: #1f7a8c; color: white;
+                           border-radius: 8px; text-decoration: none; font-size: 16px; }
+  .detailclose { position: absolute; top: 14px; right: 16px; background: #2d4558; color: white; border: 0; border-radius: 8px;
+                 padding: 8px 12px; font-size: 16px; cursor: pointer; }
   #status { color: #9fb0bd; margin-top: 16px; font-size: 14px; }
   .error  { color: #ff8a80; font-size: 18px; }
 </style>
@@ -75,6 +106,7 @@
 <h1 id="title"></h1>
 <p class="hint" id="hint"></p>   <!-- CHANGED (step 7a): the hint is filled in by the script, and hidden on floor TVs -->
 <div id="board"></div>
+<div id="detail"></div>   <!-- NEW (step 15): the booking details box, hidden until a booking is clicked -->
 <div id="touchbar"></div>   <!-- NEW (step 7c): buttons are added here by the script when touch is on -->
 <div id="status"></div>
 <div id="warning" class="error"></div>   <!-- NEW (step 6): data problems appear here -->
@@ -128,15 +160,53 @@ const SCREEN = (screenParam === "office" || screenParam === "runners") ? screenP
 // NEW (step 7c): add &touch=1 to the address to show on-screen buttons (for tablets and touchscreens).
 const TOUCH = params.get("touch") === "1";
 
+// NEW (step 13): DEMO MODE. Open the page with ?demo=1 on the end (no key needed) and it shows a
+// made-up sample workshop instead of calling the server. For showing the product to other mechanics.
+const DEMO = params.get("demo") === "1";
+
+// NEW (step 15): BOOKINGS ARE ONLY CLICKABLE ON THE OFFICE SCREEN, and only if its address carries the office key:
+//   ?key=...&screen=office&officekey=...
+// The floor and runners TVs are opened WITHOUT officekey, so nothing on them can open private details.
+// Demo mode is clickable too (it shows made-up details).
+const OFFICE_KEY = params.get("officekey") || "";
+const CAN_OPEN = DEMO || (SCREEN === "office" && OFFICE_KEY !== "");
+
 // NEW (step 7a): the "home" a screen returns to after 20 seconds of nobody touching it.
 function goHome() {
+  closeDetail();                               // NEW (step 15): never leave a customer's number on the wall
+  openParked = -1;                             // NEW (step 14): close any open parked-car card
   showDate = new Date();                       // back to the real today
   if (SCREEN === "office") showWeek();
   else if (SCREEN === "runners") showRunners();   // NEW (step 7b)
   else showToday();
 }
 
+// NEW (step 13): REMEMBERING THE LAST GOOD SCHEDULE.
+// Analogy: a noticeboard in the workshop office. Each time the server answers, we pin a copy of the
+// schedule inside the TV's own browser (localStorage). If the TV is switched off and on while the
+// wifi is down, it pins the old copy back up instead of showing a blank screen, and the red banner
+// says how old it is. try/catch because some browsers refuse to store things; then we just skip it.
+const CACHE_KEY = "workshop-schedule-cache";
+let haveData = false;   // becomes true once ANY schedule (live or remembered) has been put on screen
+
+function saveCache(data) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: new Date().toISOString(), data: data })); }
+  catch (e) { /* storage full or blocked: not a problem, the page works without it */ }
+}
+function readCache() {
+  try {
+    const text = localStorage.getItem(CACHE_KEY);
+    return text ? JSON.parse(text) : null;   // JSON.parse turns the saved text back into data
+  } catch (e) { return null; }
+}
+
+// CHANGED (step 13): loadSchedule is now split in two.
+//   loadSchedule()  fetches the data (from the server, or made up in demo mode)
+//   applyData(data) puts it into the page's variables  <- this part used to live inside loadSchedule
 async function loadSchedule() {
+  // NEW (step 13): demo mode never talks to the server.
+  if (DEMO) { applyData(makeDemoData()); return; }
+
   // CHANGED (step 6): we now send the key along. encodeURIComponent makes sure odd
   // characters in the key can't break the web address.
   const response = await fetch("/api/schedule?key=" + encodeURIComponent(ACCESS_KEY));
@@ -145,6 +215,23 @@ async function loadSchedule() {
   // If the server sent an error message instead of data, show it.
   if (!response.ok) throw new Error(data.error || "The server had a problem.");
 
+  console.log("Our server sent:", data);   // press F12 > Console to see it
+
+  // NEW (step 12): AUTO-RELOAD AFTER A NEW VERSION IS PUBLISHED.
+  // The first answer tells us which version of the code we were loaded with. On every later minute,
+  // if the server reports a DIFFERENT version, new code has been published, so we reload the page
+  // (like pressing F5) and the screen picks up the new code by itself.
+  // It cannot loop: after the reload, the "first answer" is already the new version.
+  if (data.version) {
+    if (!knownVersion) knownVersion = data.version;
+    else if (data.version !== knownVersion) location.reload();
+  }
+
+  saveCache(data);   // NEW (step 13): pin a copy on the noticeboard
+  applyData(data);
+}
+
+function applyData(data) {
   // NEW (step 5b): keep the leave list too. "|| []" means "use an empty list if the server sent none".
   leaveList = data.leave || [];
   taskList  = data.tasks || [];   // NEW (step 7b)
@@ -160,30 +247,107 @@ async function loadSchedule() {
     document.getElementById("brand").textContent = settings.workshopName;  // the small name above the screen title
   }
 
-  console.log("Our server sent:", data);   // press F12 > Console to see it
-
-  // NEW (step 12): AUTO-RELOAD AFTER A NEW VERSION IS PUBLISHED.
-  // The first answer tells us which version of the code we were loaded with. On every later minute,
-  // if the server reports a DIFFERENT version, new code has been published, so we reload the page
-  // (like pressing F5) and the screen picks up the new code by itself.
-  // It cannot loop: after the reload, the "first answer" is already the new version.
-  if (data.version) {
-    if (!knownVersion) knownVersion = data.version;
-    else if (data.version !== knownVersion) location.reload();
-  }
-
   // The server already tidied each row into a simple card.
   // We only need to turn the start and end text into Date objects, and the status into a colour.
   allocations = data.slices.map(function (slice) {
     return {
       tech:    slice.tech,
       text:    slice.text,
+      id:      slice.id || "",                  // NEW (step 15): which Airtable record this slice is
+      rawStatus: slice.status || "",           // NEW (step 15): the status words, for the demo details box
       status:  statusToClass(slice.status),
       overrun: slice.overrun,
       start:   new Date(slice.start),
       end:     new Date(slice.end)
     };
   });
+  haveData = true;
+}
+
+// NEW (step 13): THE SAMPLE WORKSHOP for demo mode.
+// It is built from TODAY's date every time, so the demo always looks current: last days are finished,
+// today is busy, and the days ahead are booked. It has exactly the same shape as the server's answer,
+// which is why applyData() can take it without knowing the difference.
+function makeDemoData() {
+  const names = ["Dave", "Sam", "Priya", "Luke"];
+  const work = [                       // customer, vehicle, job
+    ["Jess", "Corolla", "Logbook service"], ["Tom", "Hilux", "Brake pads"],
+    ["Mel", "A4", "Water pump"],           ["Raj", "Ranger", "Clutch"],
+    ["Ann", "CX-5", "Aircon regas"],       ["Bec", "Golf", "Timing belt"],
+    ["Joe", "Camry", "Wheel alignment"],   ["Kim", "i30", "Battery and alternator"]
+  ];
+  const todayStatuses = ["In progress", "Waiting on approval", "In progress", "Arrived", "Waiting on parts", "In progress"];
+
+  const today0 = new Date();  today0.setHours(0, 0, 0, 0);          // midnight at the start of today
+  const monday = new Date(today0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));   // step back to this week's Monday
+
+  // helper: a Date on a given day (an offset from Monday) at a time like 8.5 = 8:30am
+  function at(dayOffset, hours) {
+    const d = new Date(monday);
+    d.setDate(d.getDate() + dayOffset);
+    d.setHours(Math.floor(hours), Math.round((hours % 1) * 60), 0, 0);
+    return d.toISOString();
+  }
+
+  // Luke is on leave Thursday and Friday this week
+  const leave = [{ tech: "Luke", type: "Leave", start: dateKey(addDays(monday, 3)), end: dateKey(addDays(monday, 4)) }];
+
+  const slices = [];
+  let n = 0;   // counts slices so each one gets the next job in the list
+  for (let day = 0; day < 12; day++) {              // this week and next (12 covers Sat/Sun gaps harmlessly)
+    if (day % 7 > 4) continue;                       // skip Saturday and Sunday
+    const dayDate = addDays(monday, day);
+    const daysFromToday = Math.round((dayDate - today0) / 86400000);
+    names.forEach(function (name, i) {
+      if (name === "Luke" && leave[0].start <= dateKey(dayDate) && dateKey(dayDate) <= leave[0].end) return;   // on leave
+      [[7.5 + (i % 2) * 0.5, 11.5 + (i % 2) * 0.5], [12.5 + (i % 2) * 0.5, 16 + (i % 2) * 0.5]].forEach(function (slot) {
+        const w = work[n % work.length];
+        let status = "Booked";
+        if (daysFromToday < 0) status = daysFromToday === -1 ? "Ready" : "Collected";
+        else if (daysFromToday === 0) status = todayStatuses[n % todayStatuses.length];
+        slices.push({
+          id: "demo" + n,
+          tech: name, text: (15300 + n) + " // " + w[0] + " // " + w[1] + " // " + w[2],
+          status: status, overrun: false, start: at(day, slot[0]), end: at(day, slot[1])
+        });
+        n++;
+      });
+    });
+    // one overrun today (the dashed orange box): Dave's afternoon job needs an extra hour
+    if (daysFromToday === 0) {
+      const last = slices.filter(x => x.tech === "Dave").pop();
+      slices.push({ id: last.id, tech: "Dave", text: last.text, status: last.status, overrun: true,
+                    start: last.end, end: at(day, 17.5) });
+    }
+  }
+
+  const todayKey = dateKey(today0);
+  const tasks = [
+    { text: "Collect brake pads from supplier", runner: "Kim", job: "15301 // Tom // Hilux // Brake pads", status: "Doing", date: todayKey },
+    { text: "Drop customer car home",           runner: "Kim", job: "15300 // Jess // Corolla // Logbook service", status: "To do", date: todayKey },
+    { text: "Pick up water pump",               runner: "Ali", job: "15302 // Mel // A4 // Water pump", status: "Done", date: todayKey },
+    { text: "Rearrange back lot",               runner: "Ali", job: "", status: "To do", date: todayKey }
+  ];
+
+  const parked = [
+    { text: "15290 // Fran // Falcon // Gearbox rebuild // parked", reason: "Waiting on parts", yard: "Back lot, row 2",
+      expectedBack: dateKey(addDays(today0, 3)), lastContacted: dateKey(addDays(today0, -4)), todo: "Call customer for an update", chasing: "Dave" },
+    { text: "15284 // Hugh // Territory // Diff noise // parked", reason: "Waiting on customer decision", yard: "Side yard",
+      expectedBack: dateKey(addDays(today0, -2)), lastContacted: dateKey(addDays(today0, -9)), todo: "Chase quote approval", chasing: "Sam" }
+  ];
+
+  return {
+    settings: { workshopName: "Demo Workshop (sample data)", dayStart: 7, dayEnd: 19, techs: names },
+    slices: slices, leave: leave, tasks: tasks, parked: parked, version: ""
+  };
+}
+
+// NEW (step 13): a copy of a Date moved forward (or back, with a negative number) by some days.
+function addDays(date, days) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + days);
+  return d;
 }
 
 // Turn an Airtable status into one of our CSS colour names.
@@ -295,35 +459,174 @@ function daysSince(dateText) {
 // NEW (step 9): THE LONG TERM HOLD LIST, drawn under the week on the office screen.
 // It returns a piece of HTML text; showWeek() adds it to the page.
 function holdListHtml() {
-  let html = '<div class="holdtitle">Long term hold (' + parkedList.length + ')</div>';
-  if (parkedList.length === 0) return html + '<span class="tag info">No cars on hold</span>';
+  // CHANGED (step 14): a slim strip, not a block of big cards.
+  // Everyone already knows which cars are on hold, so each car is just a small tag: number and customer.
+  // CLICK a tag to open that car's details underneath; click it again to close. A tag with a red outline needs attention.
+  if (parkedList.length === 0) return '<div class="holdbar"><b>Long term hold (0)</b>No cars on hold</div>';
 
-  for (const p of parkedList) {
-    // The job text looks like "15309 // Tom // CX-5 // Gearbox rebuild // parked": show number, customer and car.
+  let html = '<div class="holdbar"><b>Long term hold (' + parkedList.length + ')</b>';
+  let openCard = "";
+  parkedList.forEach(function (p, i) {
+    // The job text looks like "15309 // Tom // CX-5 // Gearbox rebuild // parked".
     const parts = p.text.split(" // ");
-    let html2 = '<div class="parkcard"><b>' + parts[0] + ' ' + (parts[1] || "") + ' ' + (parts[2] || "") + '</b>';
-    if (p.reason) html2 += '<small>' + p.reason + '</small>';
-    if (p.yard)   html2 += '<small>Parked: ' + p.yard + '</small>';
+    const overdue = p.expectedBack && daysSince(p.expectedBack) > 0;
+    const stale = !p.lastContacted || daysSince(p.lastContacted) > 14;
+    const attention = overdue || stale || p.todo;
+    const isOpen = (openParked === i);
+    // data-park="3" remembers WHICH car this tag is, so the click handler (below) can tell.
+    html += '<span class="parktag' + (attention ? ' attention' : '') + (isOpen ? ' open' : '') + '" data-park="' + i + '">'
+          + parts[0] + ' ' + (parts[1] || "") + '</span>';
 
-    // Expected back: red if the date has already passed (daysSince is more than 0).
-    if (p.expectedBack) {
-      const late = daysSince(p.expectedBack) > 0;
-      html2 += '<small class="' + (late ? "late" : "") + '">Expected back ' + p.expectedBack + (late ? " (overdue)" : "") + '</small>';
+    if (isOpen) {   // build the detail card for the open car (the same details the big cards used to show)
+      openCard = '<div class="parkcard"><b>' + parts[0] + ' ' + (parts[1] || "") + ' ' + (parts[2] || "") + '</b>';
+      if (p.reason) openCard += '<small>' + p.reason + '</small>';
+      if (p.yard)   openCard += '<small>Parked: ' + p.yard + '</small>';
+      if (p.expectedBack) openCard += '<small class="' + (overdue ? "late" : "") + '">Expected back ' + p.expectedBack + (overdue ? " (overdue)" : "") + '</small>';
+      if (p.lastContacted) {
+        const days = daysSince(p.lastContacted);
+        openCard += '<small class="' + (days > 14 ? "late" : "") + '">Last contacted ' + days + ' days ago</small>';
+      } else {
+        openCard += '<small class="late">Never contacted</small>';
+      }
+      if (p.todo)    openCard += '<small class="late">' + p.todo + '</small>';
+      if (p.chasing) openCard += '<small>Chasing: ' + p.chasing + '</small>';
+      openCard += '</div>';
     }
-    // Last contacted: red if more than 14 days ago.
-    if (p.lastContacted) {
-      const days = daysSince(p.lastContacted);
-      html2 += '<small class="' + (days > 14 ? "late" : "") + '">Last contacted ' + days + ' days ago</small>';
+  });
+  return html + openCard + '</div>';
+}
+
+// NEW (step 14): which parked car is open (its position in parkedList), or -1 for none.
+// Lives in a variable, not in the page, because the page is redrawn every minute and would otherwise close it.
+let openParked = -1;
+// One click listener for the whole page. "Delegation": instead of giving every tag its own listener,
+// we listen on the page and ask "was the thing clicked a parked-car tag?" (closest() looks at the element and its parents).
+document.addEventListener("click", function (event) {
+  const tag = event.target.closest ? event.target.closest(".parktag") : null;
+  if (!tag) return;
+  const i = Number(tag.getAttribute("data-park"));
+  openParked = (openParked === i) ? -1 : i;   // clicking the open one closes it
+  redraw();
+  restartIdleTimer();                         // a click counts as activity
+});
+
+
+// ---------- NEW (step 15): THE BOOKING DETAILS BOX ----------
+// WHY: the screens hide the customer's mobile (a TV on the wall can be read by anyone walking past).
+// In the OFFICE, a click on a booking opens a box with the full picture, collected from several Airtable tables.
+// The private details are NOT in the schedule the page loads every minute. They are fetched ONLY when someone clicks,
+// from a separate Worker door (/api/booking) that needs the office key.
+// Analogy: the wall shows the shop window; clicking asks the person at the back counter for the customer's card.
+
+// esc() makes text safe to put inside HTML: it turns < > & " into harmless look-alikes, so a note typed in Airtable
+// can never act as code on the page. (Always use it for text that came from outside.)
+function esc(text) {
+  return String(text == null ? "" : text)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+let detailId = "";   // which booking's box is open ("" = none). Kept in a variable because the board redraws every minute.
+
+function closeDetail() {
+  detailId = "";
+  document.getElementById("detail").style.display = "none";
+}
+
+function drawDetail(html) {
+  const box = document.getElementById("detail");
+  box.innerHTML = '<div class="detailcard"><button class="detailclose" data-close="1">✕ Close</button>' + html + '</div>';
+  box.style.display = "flex";
+}
+
+// "async" because it waits for the server. The id check after the wait handles a quick double-click:
+// if the box was closed or switched to another booking meanwhile, the late answer is simply thrown away.
+async function openDetail(id) {
+  detailId = id;
+  drawDetail('<p>Loading…</p>');
+  try {
+    let d;
+    if (DEMO) {
+      d = makeDemoDetail(id);                      // demo mode: made-up details, no server
     } else {
-      html2 += '<small class="late">Never contacted</small>';
+      const response = await fetch("/api/booking?id=" + encodeURIComponent(id) + "&officekey=" + encodeURIComponent(OFFICE_KEY));
+      d = await response.json();
+      if (!response.ok) throw new Error(d.error || "The server had a problem.");
     }
-    if (p.todo)    html2 += '<small class="late">' + p.todo + '</small>';
-    if (p.chasing) html2 += '<small>Chasing: ' + p.chasing + '</small>';
-    html2 += '</div>';
-    html += html2;
+    if (detailId !== id) return;
+    drawDetail(detailHtml(d));
+  } catch (err) {
+    if (detailId === id) drawDetail('<p class="error">' + esc(err.message) + '</p>');
   }
+}
+
+// Turn the server's answer into the card's HTML. A section is skipped when it has nothing to show.
+function detailHtml(d) {
+  const c = d.customer || {}, v = d.vehicle || {}, j = d.job || {}, s = d.slice || {};
+  const vehicleText = [v.year, v.make, v.model].filter(Boolean).join(" ");
+  let html = '<h2>' + esc(c.name || "Customer not recorded") + (c.vip ? ' ★' : '') + '</h2>';
+  html += '<div class="sub">' + esc([c.company, j.number ? "Job " + j.number : "No job card yet"].filter(Boolean).join("  ·  ")) + '</div>';
+
+  // CUSTOMER: the mobile is a tel: link, so tapping it on a phone or tablet starts the call.
+  html += '<div class="sect"><h3>Customer</h3>';
+  if (c.mobile) html += '<div class="line"><a class="call" href="tel:' + esc(String(c.mobile).replace(/[^0-9+]/g, "")) + '">' + esc(c.mobile) + '</a></div>';
+  else          html += '<div class="line alert">No mobile number recorded</div>';
+  if (c.email) html += '<div class="line"><span>Email</span>' + esc(c.email) + '</div>';
+  if (c.notes) html += '<div class="note">' + esc(c.notes) + '</div>';
+  html += '</div>';
+
+  html += '<div class="sect"><h3>Vehicle</h3>';
+  html += '<div class="line">' + esc(vehicleText || "Not recorded") + '</div>';
+  if (v.rego)  html += '<div class="line"><span>Rego</span>' + esc(v.rego) + '</div>';
+  if (v.notes) html += '<div class="note">' + esc(v.notes) + '</div>';
+  html += '</div>';
+
+  html += '<div class="sect"><h3>Job</h3>';
+  html += '<div class="line">' + esc(j.work || "No work description") + '</div>';
+  if (j.status)   html += '<div class="line"><span>Status</span>' + esc(j.status) + '</div>';
+  if (j.type)     html += '<div class="line"><span>Type</span>' + esc(j.type) + '</div>';
+  if (j.estHours) html += '<div class="line"><span>Est hours</span>' + esc(j.estHours) + '</div>';
+  if (j.yard)     html += '<div class="line"><span>Car is at</span>' + esc(j.yard) + '</div>';
+  if (j.todo)     html += '<div class="line alert">' + esc(j.todo) + '</div>';
+  html += '</div>';
+
+  if (s.start) {
+    const a = new Date(s.start), b = new Date(s.end);
+    const day = a.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+    const clock = { hour: "numeric", minute: "2-digit" };
+    html += '<div class="sect"><h3>This booking</h3><div class="line">' + esc(s.tech || "No technician") + ' · ' + esc(day) + ' · '
+          + esc(a.toLocaleTimeString("en-AU", clock)) + ' to ' + esc(b.toLocaleTimeString("en-AU", clock))
+          + (s.hours ? ' (' + esc(s.hours) + ' h)' : '') + '</div></div>';
+  }
+  if (d.link) html += '<a class="openlink" href="' + esc(d.link) + '" target="_blank" rel="noopener">Open in Airtable</a>';
   return html;
 }
+
+// NEW (step 15): made-up details for demo mode, built from the clicked slice's own label ("15303 // Raj // Ranger // Clutch").
+function makeDemoDetail(id) {
+  const a = allocations.find(x => x.id === id);
+  const parts = a ? a.text.split(" // ") : [];
+  const number = parts[0] || "";
+  const last3 = number.slice(-3).padStart(3, "0");
+  return {
+    customer: { name: (parts[1] || "Customer") + " Sample", company: "", mobile: "0400 123 " + last3,
+                email: (parts[1] || "customer").toLowerCase() + "@example.com", vip: Number(last3) % 3 === 0,
+                notes: Number(last3) % 2 === 0 ? "Prefers a text message. Always call before doing extra work." : "" },
+    vehicle:  { rego: "1ABC " + last3, make: "", model: parts[2] || "", year: 2018, notes: "" },
+    job:      { number: number, work: parts[3] || "", status: a ? a.rawStatus : "", type: "Service", estHours: 2, yard: "", todo: "" },
+    slice:    { tech: a ? a.tech : "", start: a ? a.start.toISOString() : "", end: a ? a.end.toISOString() : "", hours: a ? Math.round((a.end - a.start) / 360000) / 10 : "" },
+    link: ""    // no Airtable record in demo mode
+  };
+}
+
+// One click listener for the box and for the bookings (the same "delegation" idea as the parked-car tags).
+document.addEventListener("click", function (event) {
+  if (!event.target.closest) return;
+  // clicking the Close button, or the dark area around the card, closes the box
+  if (event.target.closest("[data-close]") || event.target.id === "detail") { closeDetail(); restartIdleTimer(); return; }
+  if (!CAN_OPEN) return;
+  const item = event.target.closest("[data-slice]");
+  if (item && item.getAttribute("data-slice")) { openDetail(item.getAttribute("data-slice")); restartIdleTimer(); }
+});
 
 // ---------- 3. DRAWING THE SCREENS ----------
 
@@ -367,7 +670,7 @@ function showToday() {
       const width = toPercent(endHours) - left;
       const cls = a.overrun ? "overrun" : a.status;
       const top = 4 + a.lane * (LANE_H + 4);            // NEW: lane 0 at the top, lane 1 below it...
-      html += '<div class="bar ' + cls + '" style="left:' + left + '%; width:' + width + '%; top:' + top + 'px; height:' + LANE_H + 'px">' + a.text + '</div>';
+      html += '<div class="bar ' + cls + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '" style="left:' + left + '%; width:' + width + '%; top:' + top + 'px; height:' + LANE_H + 'px">' + a.text + '</div>';
     }
     if (sameDay(showDate, new Date())) html += nowLine();   // red line only on the real today
     html += '</div></div>';
@@ -401,25 +704,30 @@ function showWeek() {
   lastDay.setDate(nextMonday.getDate() - 1);              // the Sunday
   const weekLastKey = dateKey(lastDay);
 
+  // CHANGED (step 14): ONE LINE PER DAY. Before, all of a technician's chips flowed together, so 3 days could share a line.
+  // Now each technician is a block and each day (Mon to Fri) is its own line. Sat and Sun only appear if something is booked then.
+  const todayKey = dateKey(new Date());
   let html = "";
   for (const tech of techs) {
-    // Keep this tech's jobs, then sort() them by start time (earliest first).
-    // CHANGED (step 11): also keep ONLY jobs that start inside this week. Before, every job ever booked was listed,
-    // which is why changing the week changed the title but not the cars.
-    const myJobs = allocations
-      .filter(a => a.tech === tech && a.start >= monday && a.start < nextMonday)
-      .sort((x, y) => x.start - y.start);
-    html += '<div class="row"><div class="name">' + tech + '</div><div>';
-    // NEW (step 11): say so when there is nothing, so an empty row does not look broken.
-    const myLeave = leaveList.filter(l => l.tech === tech && l.start <= weekLastKey && l.end >= weekFirstKey);   // NEW (step 11): only leave that touches this week
-    if (myJobs.length === 0 && myLeave.length === 0) html += '<span class="tag info">Nothing booked this week</span>';
-    for (const a of myJobs) {
-      const cls = a.overrun ? "overrun" : a.status;
-      html += '<span class="chip ' + cls + '">' + niceDate(a.start) + ': ' + a.text + '</span>';
-    }
-    // NEW (step 5b): grey chips for this tech's leave, so days off are visible on the week screen.
-    for (const l of myLeave) {   // CHANGED (step 11): was every leave row ever; now only this week's
-      html += '<span class="chip leavechip">' + l.type + ': ' + l.start + (l.end !== l.start ? ' to ' + l.end : '') + '</span>';
+    const myLeave = leaveList.filter(l => l.tech === tech && l.start <= weekLastKey && l.end >= weekFirstKey);
+    html += '<div class="techblock"><div class="name">' + tech + '</div><div class="days">';
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(monday);
+      day.setDate(monday.getDate() + d);
+      const key = dateKey(day);
+      // this tech's jobs that start on THIS day, earliest first (sameDay compares calendar days)
+      const jobs = allocations
+        .filter(a => a.tech === tech && sameDay(a.start, day))
+        .sort((x, y) => x.start - y.start);
+      const away = myLeave.find(l => l.start <= key && key <= l.end);   // on leave this day? (text dates compare fine)
+      if (d >= 5 && jobs.length === 0 && !away) continue;               // skip an empty Saturday or Sunday
+      html += '<div class="dayline' + (key === todayKey ? ' today' : '') + '"><div class="daylabel">'
+            + day.toLocaleDateString("en-AU", { weekday: "short", day: "numeric" }) + '</div><div>';
+      for (const a of jobs) {
+        html += '<span class="chip ' + (a.overrun ? "overrun" : a.status) + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '">' + a.text + '</span>';
+      }
+      if (away) html += '<span class="chip leavechip">' + away.type + '</span>';
+      html += '</div></div>';
     }
     html += '</div></div>';
   }
@@ -476,6 +784,7 @@ function redraw() {
 document.addEventListener("keydown", function (event) {
   if (event.key === "1") showToday();
   if (event.key === "2") showWeek();
+  if (event.key === "Escape") closeDetail();   // NEW (step 15)
   // NEW: arrow keys move one day back or forward
   if (event.key === "ArrowLeft")  changeDay(-1);   // CHANGED (step 7c): the day-moving code now lives in changeDay()
   if (event.key === "ArrowRight") changeDay(1);
@@ -551,8 +860,10 @@ async function refresh() {
     redraw();
     lastSuccess = new Date();   // NEW (step 7c): remember this success
     lastError = "";             // NEW (step 7c): forget old errors
-    document.getElementById("status").textContent =
-      "Last updated " + lastSuccess.toLocaleTimeString("en-AU") + "  |  " + allocations.length + " time slices";
+    // CHANGED (step 13): demo mode says so on the status line.
+    document.getElementById("status").textContent = DEMO
+      ? "DEMO MODE: made-up sample data, not connected to Airtable"
+      : "Last updated " + lastSuccess.toLocaleTimeString("en-AU") + "  |  " + allocations.length + " time slices";
 
     // Show data problems (textContent, not innerHTML, so text from Airtable can never act as code).
     const problems = dataProblems();
@@ -564,21 +875,33 @@ async function refresh() {
     // (On a "Failed to fetch" error the wifi is usually down; on a 401 the key is wrong.)
     lastError = err.message;
     console.log("Refresh failed:", err.message);
+    // NEW (step 13): a brand-new page with nothing on screen yet (e.g. the TV just restarted while the
+    // wifi is down) pins the remembered copy back up. lastSuccess becomes the time that copy was saved,
+    // so the red banner tells the truth about how old it is.
+    if (!haveData) {
+      const saved = readCache();
+      if (saved) {
+        applyData(saved.data);
+        lastSuccess = new Date(saved.savedAt);
+        redraw();
+        document.getElementById("status").textContent = "Showing the last saved schedule (no connection)";
+      }
+    }
     // A brand-new page with no data yet has nothing to show, so say why right away.
-    if (allocations.length === 0) {
+    if (!haveData) {
       document.getElementById("status").innerHTML = '<span class="error">' + err.message.replace(/</g, "&lt;") + '</span>';
     }
   }
   checkFreshness();
 }
 
-if (!ACCESS_KEY) {
+if (!ACCESS_KEY && !DEMO) {   // CHANGED (step 13): demo mode needs no key
   // No key in the address, so explain instead of showing a confusing error.
   document.getElementById("status").innerHTML = '<span class="error">No access key. Open this page with ?key=YOUR-KEY on the end of the address.</span>';
 }
 // NEW (step 7a): the key hint only makes sense where someone can press keys (the office).
 document.getElementById("hint").textContent = SCREEN === "office"
-  ? "1 = Daily, 2 = Week, left/right arrows = change day (or week, on the week screen). Returns to the week after 20 seconds."
+  ? "1 = Today, 2 = Week, left/right arrows = change day (or week, on the week screen). Click a car under Long term hold for details" + (CAN_OPEN ? ", or click any booking for the customer's details" : "") + ". Returns to the week after 20 seconds."
   : "";
 
 refresh();                          // once when the page opens

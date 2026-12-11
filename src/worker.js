@@ -32,6 +32,13 @@ export default {
       }
       return handleSchedule(env);
     }
+
+    // NEW (step 15): THE SECOND DOOR, for ONE booking's private details (customer mobile and so on).
+    // Analogy: /api/schedule is the shop window (safe for customers to see). /api/booking is the counter
+    // in the back office, and it has its OWN key (OFFICE_KEY) that the floor TV does not carry.
+    if (url.pathname === "/api/booking") {
+      return handleBooking(env, url);
+    }
     return new Response("Not found", { status: 404 });
   }
 };
@@ -92,6 +99,7 @@ async function handleSchedule(env) {
   const slices = allocationRows.map(function (record) {
     const f = record.fields;
     return {
+      id:      record.id,                        // NEW (step 15): lets the page ask for this slice's details when clicked
       tech:    firstItem(f["Tech name"]),
       text:    firstItem(f["Job label"]),
       status:  firstItem(f["Job status"]),
@@ -171,6 +179,101 @@ async function handleSchedule(env) {
   // CHANGED (step 9): the answer now also carries "parked".
   // CHANGED (step 12): ...and "version".
   return jsonReply({ settings: settings, slices: slices, leave: leave, tasks: tasks, parked: parked, version: version, fetchedAt: new Date().toISOString() }, 200);
+}
+
+// NEW (step 15): read ONE record by its ID (fetchAllRecords reads a whole table; this reads a single row).
+// A 404 here means "no such record", anything else not-ok is some other Airtable problem.
+async function fetchOne(baseId, tableId, recordId, token) {
+  const response = await fetch("https://api.airtable.com/v0/" + baseId + "/" + tableId + "/" + recordId,
+    { headers: { Authorization: "Bearer " + token } });
+  if (!response.ok) throw new Error("Airtable said no (code " + response.status + ") for table " + tableId);
+  return response.json();
+}
+
+// NEW (step 15): the web address that opens a record in Airtable itself.
+function airtableUrl(env, tableId, recordId) {
+  return "https://airtable.com/" + env.BASE_ID + "/" + tableId + "/" + recordId;
+}
+
+// NEW (step 15): THE BOOKING DETAILS. The page sends the ID of a clicked time slice; we follow the links:
+//   slice (Allocations)  ->  its Job  ->  that Job's Customer and Vehicle
+// and send back ONE tidy card of facts. Beginner note: a "link" field in Airtable arrives here as a list of
+// record IDs, which is why we use firstItem() and then fetch that record.
+async function handleBooking(env, url) {
+  // Lock 1: the office key. "Fail closed": if OFFICE_KEY was never set, nobody gets in.
+  const givenKey = url.searchParams.get("officekey");
+  if (!env.OFFICE_KEY || givenKey !== env.OFFICE_KEY) {
+    return jsonReply({ error: "Office key missing or wrong. This box is only for the office screen." }, 401);
+  }
+  const token = env.AIRTABLE_TOKEN;
+  if (!token) return jsonReply({ error: "AIRTABLE_TOKEN is not set on the server." }, 500);
+  for (const name of ["BASE_ID", "ALLOCATIONS_TABLE_ID", "JOBS_TABLE_ID", "CUSTOMERS_TABLE_ID", "VEHICLES_TABLE_ID"]) {
+    if (!env[name]) return jsonReply({ error: "Setting " + name + " is missing in wrangler.jsonc." }, 500);
+  }
+
+  // Lock 2: the ID must LOOK like an Airtable record ID ("rec" + 14 letters/digits). This stops anyone
+  // sneaking odd characters into the address we build for Airtable. It is read from the Allocations table only.
+  const id = url.searchParams.get("id") || "";
+  if (!/^rec[A-Za-z0-9]{14}$/.test(id)) return jsonReply({ error: "That is not a valid booking id." }, 400);
+
+  try {
+    const slice = await fetchOne(env.BASE_ID, env.ALLOCATIONS_TABLE_ID, id, token);
+    const sf = slice.fields;
+    const jobId = firstItem(sf["Job"]);
+    const job = jobId ? await fetchOne(env.BASE_ID, env.JOBS_TABLE_ID, jobId, token) : null;
+    const jf = job ? job.fields : {};
+
+    // The customer and the vehicle are independent of each other, so we ask for both AT THE SAME TIME
+    // (Promise.all waits for both) instead of one after the other. Faster for the person waiting.
+    const customerId = firstItem(jf["Customer"]);
+    const vehicleId  = firstItem(jf["Vehicle"]);
+    const [customer, vehicle] = await Promise.all([
+      customerId ? fetchOne(env.BASE_ID, env.CUSTOMERS_TABLE_ID, customerId, token) : null,
+      vehicleId  ? fetchOne(env.BASE_ID, env.VEHICLES_TABLE_ID, vehicleId, token)   : null
+    ]);
+    const cf = customer ? customer.fields : {};
+    const vf = vehicle ? vehicle.fields : {};
+
+    // A booking made with the booking form has the customer's details typed on the Job itself; older ones
+    // live in the Customers and Vehicles tables. "a || b" = use a, and if it is empty use b.
+    const typedName = [jf["Customer first name"], jf["Customer last name"]].filter(Boolean).join(" ");
+
+    return jsonReply({
+      customer: {
+        name:    cf["Name"] || typedName,
+        company: cf["Company"] || jf["Company (optional)"] || "",
+        mobile:  cf["Mobile"] || jf["Customer mobile"] || "",
+        email:   cf["Email"] || jf["Customer email"] || "",
+        vip:     !!cf["VIP"],
+        notes:   cf["Notes"] || ""
+      },
+      vehicle: {
+        rego:  jf["Rego"]  || vf["Rego"]  || "",
+        make:  jf["Make"]  || vf["Make"]  || "",
+        model: jf["Model"] || vf["Model"] || "",
+        year:  vf["Year"]  || "",
+        notes: vf["Notes"] || ""
+      },
+      job: {
+        number:   jf["Job card no"] || "",
+        work:     jf["Work required"] || "",
+        status:   jf["Status"] || "",
+        type:     jf["Job type"] || "",
+        estHours: jf["Est hours"] || "",
+        yard:     jf["Yard location"] || "",
+        todo:     jf["Admin to-do"] || ""
+      },
+      slice: {
+        tech:  firstItem(sf["Tech name"]),
+        start: sf["Start"] || "",
+        end:   sf["End"] || "",
+        hours: sf["Hours"] || ""
+      },
+      link: jobId ? airtableUrl(env, env.JOBS_TABLE_ID, jobId) : airtableUrl(env, env.ALLOCATIONS_TABLE_ID, id)
+    }, 200);
+  } catch (err) {
+    return jsonReply({ error: err.message }, 502);
+  }
 }
 
 function firstItem(list) {
