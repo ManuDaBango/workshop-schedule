@@ -941,7 +941,7 @@ if (!ACCESS_KEY && !DEMO) {   // CHANGED (step 13): demo mode needs no key
 }
 // NEW (step 7a): the key hint only makes sense where someone can press keys (the office).
 document.getElementById("hint").textContent = SCREEN === "office"
-  ? "1 = Today, 2 = Week, left/right arrows = change day (or week, on the week screen). Click a car under Long term hold for details" + (CAN_OPEN ? ", or click any booking for the customer's details" : "") + ". Click the amber strip for jobs waiting to be allocated" + ". Returns to the week after 20 seconds."
+  ? "1 = Daily, 2 = Week, left/right arrows = change day (or week, on the week screen). Click a car under Long term hold for details" + (CAN_OPEN ? ", or click any booking for the customer's details" : "") + ". Click the amber strip for jobs waiting to be allocated" + ". Returns to the week after 20 seconds."
   : "";
 
 refresh();                          // once when the page opens
