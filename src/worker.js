@@ -44,6 +44,10 @@ export default {
     if (url.pathname === "/api/book" && request.method === "POST") {
       return handleNewBooking(env, request);
     }
+    // NEW (step 23): the lists the Allocate and Runner-task forms pick from, and the two forms' save doors.
+    if (url.pathname === "/api/choices" && request.method === "GET") return handleChoices(env, url);
+    if (url.pathname === "/api/allocate" && request.method === "POST") return handleAllocate(env, request);
+    if (url.pathname === "/api/task" && request.method === "POST") return handleNewTask(env, request);
     return new Response("Not found", { status: 404 });
   }
 };
@@ -387,4 +391,110 @@ function jsonReply(body, status) {
       "Cache-Control": "no-store"
     }
   });
+}
+
+
+// ---------- NEW (step 23): THE ALLOCATE FORM AND THE RUNNER-TASK FORM ----------
+// WHY a "choices" door: these two forms must LINK to existing records (which job, which technician, which runner).
+// A person cannot type a record ID, so the page asks this door for the lists and shows names in drop-downs.
+// Analogy: the form is a waiter's order pad; /api/choices is the menu it reads from.
+const ALLOCATION_FIELDS = { job: "fldxfDfq7tZdi4hRE", tech: "fldAwFTeB0wtdVR4S", start: "fldgB2ngmiRNvSDQO", end: "fld03rbDE77Ck0lX9", sliceType: "fldjC0hAqtN0SWP8O" };
+const TASK_FIELDS = { text: "fldwlYb5JQFhi6DA9", runner: "fldrmsblOLccA4Fc6", job: "fldFqIb8tUXfWkRoe", notes: "fldqMS0Gzewpst19A", status: "fldPE3O3EthzsaivG", date: "fldh8DM8zaZurQg3Y" };
+const RECORD_ID = /^rec[A-Za-z0-9]{14}$/;   // what a real Airtable record ID looks like; anything else is refused
+
+// The same two locks as the booking door, in one place: the office key, then the write token.
+// Returns an error reply if a lock fails, or null when everything is fine.
+function officeLock(env, key) {
+  if (!env.OFFICE_KEY || key !== env.OFFICE_KEY) return jsonReply({ error: "This form needs the office link (with the office key on the end)." }, 401);
+  return null;
+}
+
+async function handleChoices(env, url) {
+  const locked = officeLock(env, url.searchParams.get("officekey"));
+  if (locked) return locked;
+  if (!env.AIRTABLE_TOKEN) return jsonReply({ error: "AIRTABLE_TOKEN is not set on the server." }, 500);
+  try {
+    const staff = await fetchAllRecords(env.BASE_ID, env.STAFF_TABLE_ID, env.AIRTABLE_TOKEN);
+    const jobs  = await fetchAllRecords(env.BASE_ID, env.JOBS_TABLE_ID, env.AIRTABLE_TOKEN);
+    const named = function (role) {
+      return staff.filter(r => r.fields["Role"] === role && r.fields["Active"])
+                  .map(r => ({ id: r.id, name: r.fields["Name"] || "" })).sort((a, b) => a.name.localeCompare(b.name));
+    };
+    // Open jobs only: anything already collected is finished, so it is not offered. Newest booking first.
+    const open = jobs.filter(r => r.fields["Job"] && !String(r.fields["Status"] || "").startsWith("Collected"))
+      .sort((a, b) => String(b.fields["Booked date"] || "").localeCompare(String(a.fields["Booked date"] || "")))
+      .map(r => ({ id: r.id, label: r.fields["Job"] }));
+    return jsonReply({ techs: named("Technician"), runners: named("Support"), jobs: open }, 200);
+  } catch (e) {
+    return jsonReply({ error: "Could not load the lists: " + e.message }, 502);
+  }
+}
+
+// Turns a local clock time ("2026-12-14", "08:30") in the workshop's time zone into the exact moment Airtable wants.
+// WHY: Airtable stores date-times as universal time. 8:30 in Perth is 00:30 universal. We ask the built-in Intl tool
+// for the zone's offset on that day (so daylight saving in other states is handled too) and attach it.
+function localToIso(dateText, timeText, zone) {
+  const guess = new Date(dateText + "T" + timeText + ":00Z");              // pretend it is universal time first
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(guess);
+  const name = (parts.find(p => p.type === "timeZoneName") || {}).value || "GMT";   // e.g. "GMT+08:00"
+  const offset = name === "GMT" ? "+00:00" : name.replace("GMT", "");
+  return dateText + "T" + timeText + ":00" + offset;
+}
+
+async function createRecord(env, tableId, fields) {
+  const reply = await fetch("https://api.airtable.com/v0/" + env.BASE_ID + "/" + tableId, {
+    method: "POST",
+    headers: { "Authorization": "Bearer " + env.AIRTABLE_WRITE_TOKEN, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: fields })
+  });
+  if (reply.ok) return jsonReply({ ok: true }, 200);
+  let why = "Airtable would not save it.";
+  try { const e = await reply.json(); if (e.error && e.error.message) why = e.error.message; } catch (e) {}
+  return jsonReply({ error: why }, 502);
+}
+
+async function handleAllocate(env, request) {
+  let body;
+  try { body = await request.json(); } catch (e) { return jsonReply({ error: "That did not look like a request." }, 400); }
+  const locked = officeLock(env, body.officekey);
+  if (locked) return locked;
+  if (body.website) return jsonReply({ ok: true }, 200);                  // honeypot, as on the booking form
+  if (!env.AIRTABLE_WRITE_TOKEN) return jsonReply({ error: "AIRTABLE_WRITE_TOKEN is not set on the server yet." }, 500);
+  if (!RECORD_ID.test(body.job || "")) return jsonReply({ error: "Please pick a job." }, 400);
+  if (!RECORD_ID.test(body.tech || "")) return jsonReply({ error: "Please pick a technician." }, 400);
+  const timeOk = /^\d{2}:\d{2}$/;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || "") || !timeOk.test(body.start || "") || !timeOk.test(body.end || "")) {
+    return jsonReply({ error: "Please give the date, start time and end time." }, 400);
+  }
+  if (body.end <= body.start) return jsonReply({ error: "The end time must be after the start time (same day)." }, 400);
+  const zone = env.WORKSHOP_TZ || "Australia/Perth";
+  const fields = {};
+  fields[ALLOCATION_FIELDS.job]       = [body.job];       // a link field takes a LIST of record IDs
+  fields[ALLOCATION_FIELDS.tech]      = [body.tech];
+  fields[ALLOCATION_FIELDS.start]     = localToIso(body.date, body.start, zone);
+  fields[ALLOCATION_FIELDS.end]       = localToIso(body.date, body.end, zone);
+  fields[ALLOCATION_FIELDS.sliceType] = body.sliceType === "Overrun" ? "Overrun" : "Planned";
+  return createRecord(env, env.ALLOCATIONS_TABLE_ID, fields);
+}
+
+async function handleNewTask(env, request) {
+  let body;
+  try { body = await request.json(); } catch (e) { return jsonReply({ error: "That did not look like a request." }, 400); }
+  const locked = officeLock(env, body.officekey);
+  if (locked) return locked;
+  if (body.website) return jsonReply({ ok: true }, 200);
+  if (!env.AIRTABLE_WRITE_TOKEN) return jsonReply({ error: "AIRTABLE_WRITE_TOKEN is not set on the server yet." }, 500);
+  const text = String(body.text || "").trim();
+  if (!text) return jsonReply({ error: "Please say what needs doing." }, 400);
+  if (!RECORD_ID.test(body.runner || "")) return jsonReply({ error: "Please pick a runner." }, 400);
+  if (body.job && !RECORD_ID.test(body.job)) return jsonReply({ error: "That job does not look right." }, 400);
+  if (body.date && !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) return jsonReply({ error: "The date looks wrong." }, 400);
+  const fields = {};
+  fields[TASK_FIELDS.text]   = text;
+  fields[TASK_FIELDS.runner] = [body.runner];
+  fields[TASK_FIELDS.status] = "To do";
+  if (body.job)   fields[TASK_FIELDS.job]   = [body.job];
+  if (body.date)  fields[TASK_FIELDS.date]  = body.date;
+  if (String(body.notes || "").trim()) fields[TASK_FIELDS.notes] = String(body.notes).trim();
+  return createRecord(env, env.TASKS_TABLE_ID, fields);
 }

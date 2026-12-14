@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New runner task</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600&family=Unbounded:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="form-theme.css">
+</head>
+<body>
+<div class="wrap">
+  <h1>New runner task</h1>
+  <p class="lead">Give a runner a job. It shows on the runners screen and on the office schedule.</p>
+
+  <form id="f" novalidate>
+    <div class="tile">
+      <h2><span>01</span>The task</h2>
+      <div class="field"><label for="text">What needs doing?</label><input id="text" name="text" autocomplete="off" placeholder="e.g. Collect brake pads from the supplier" required></div>
+      <div class="field"><label for="runner">Which runner?</label><select id="runner" name="runner"><option value="">Loading…</option></select></div>
+      <div class="field"><label for="notes">More detail <small>(optional)</small></label><textarea id="notes" name="notes" placeholder="Where to go, who to ask for, anything to bring."></textarea></div>
+    </div>
+    <div class="tile">
+      <h2><span>02</span>Which job and day</h2>
+      <div class="field"><label for="job">Job <small>(leave blank for yard tasks)</small></label><select id="job" name="job"><option value="">Loading…</option></select></div>
+      <div class="field"><label for="date">Day</label><input id="date" name="date" type="date"></div>
+    </div>
+    <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <button id="go" type="submit">Give to runner</button>
+    <div id="msg" role="status"></div>
+  </form>
+</div>
+<script src="forms.js"></script>
+<script>
+  const form = document.getElementById("f");
+  const go = document.getElementById("go");
+  document.getElementById("date").value = todayText();
+
+  (async function () {
+    if (!OFFICE_KEY) return;
+    try {
+      const c = await loadChoices();
+      fillSelect(document.getElementById("runner"), c.runners, r => r.name, "Pick a runner…");
+      fillSelect(document.getElementById("job"), c.jobs, j => j.label, "No job (yard task)");
+    } catch (e) { showMessage(e.message, "bad"); }
+  })();
+
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    showMessage("", "");
+    const data = Object.fromEntries(new FormData(form).entries());
+    if (!String(data.text || "").trim()) { showMessage("Please say what needs doing.", "bad"); document.getElementById("text").focus(); return; }
+    if (!data.runner) { showMessage("Please pick a runner.", "bad"); return; }
+    go.disabled = true; go.textContent = "Saving…";
+    try {
+      await postForm("/api/task", data);
+      const who = document.getElementById("runner").selectedOptions[0].textContent;
+      showMessage("Given to " + who + ": " + data.text + ". It will appear within a minute or two.", "good");
+      document.getElementById("text").value = ""; document.getElementById("notes").value = ""; document.getElementById("job").value = "";
+    } catch (e) { showMessage(e.message, "bad"); }
+    go.disabled = false; go.textContent = "Give to runner";
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Allocate a job</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600&family=Unbounded:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="form-theme.css">
+</head>
+<body>
+<div class="wrap">
+  <h1>Allocate a job</h1>
+  <p class="lead">Put a booked job on the schedule. One entry per technician per day.</p>
+
+  <form id="f" novalidate>
+    <div class="tile">
+      <h2><span>01</span>Who and what</h2>
+      <div class="field"><label for="job">Job</label><select id="job" name="job"><option value="">Loading…</option></select></div>
+      <div class="field"><label for="tech">Technician</label><select id="tech" name="tech"><option value="">Loading…</option></select></div>
+    </div>
+    <div class="tile">
+      <h2><span>02</span>When</h2>
+      <div class="row"><div class="field"><label for="date">Day</label><input id="date" name="date" type="date" required></div></div>
+      <div class="row">
+        <div class="field"><label for="start">Start</label><input id="start" name="start" type="time" value="08:00" required></div>
+        <div class="field"><label for="end">End <small>(same day)</small></label><input id="end" name="end" type="time" value="12:00" required></div>
+      </div>
+      <div class="row"><div class="field">
+        <label for="sliceType">Type</label>
+        <select id="sliceType" name="sliceType"><option value="Planned">Planned</option><option value="Overrun">Overrun (the job ran over)</option></select>
+      </div></div>
+    </div>
+    <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <button id="go" type="submit">Add to schedule</button>
+    <div id="msg" role="status"></div>
+  </form>
+</div>
+<script src="forms.js"></script>
+<script>
+  const form = document.getElementById("f");
+  const go = document.getElementById("go");
+  document.getElementById("date").value = todayText();
+
+  // Load the drop-down lists when the page opens. Open jobs only, newest booking first (the server sorts them).
+  (async function () {
+    if (!OFFICE_KEY) return;
+    try {
+      const c = await loadChoices();
+      fillSelect(document.getElementById("job"), c.jobs, j => j.label, "Pick a job…");
+      fillSelect(document.getElementById("tech"), c.techs, t => t.name, "Pick a technician…");
+    } catch (e) { showMessage(e.message, "bad"); }
+  })();
+
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    showMessage("", "");
+    const data = Object.fromEntries(new FormData(form).entries());
+    if (!data.job)  { showMessage("Please pick a job.", "bad"); return; }
+    if (!data.tech) { showMessage("Please pick a technician.", "bad"); return; }
+    if (!data.date || !data.start || !data.end) { showMessage("Please give the day, start and end.", "bad"); return; }
+    if (data.end <= data.start) { showMessage("The end time must be after the start time.", "bad"); return; }
+    go.disabled = true; go.textContent = "Adding…";
+    try {
+      await postForm("/api/allocate", data);
+      const techName = document.getElementById("tech").selectedOptions[0].textContent;
+      showMessage("Added to the schedule: " + techName + ", " + data.start + " to " + data.end + ". It will appear within a minute or two.", "good");
+      document.getElementById("job").value = "";   // ready for the next job; keep the day, technician and times
+    } catch (e) { showMessage(e.message, "bad"); }
+    go.disabled = false; go.textContent = "Add to schedule";
+  });
+</script>
+</body>
+</html>

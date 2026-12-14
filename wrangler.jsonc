@@ -31,6 +31,8 @@
     // NEW (step 16): the web address of your Airtable "Allocate" form. The office screen's "To allocate" box links here.
     // Not a secret (the form still needs an Airtable login or the form's own sharing rules). Replace it with the link you use.
     "ALLOCATE_URL": "https://airtable.com/applrSFvpaWNtbLqK/pagDWm6c3WM8zd9S3/form",
+    // NEW (step 23): the workshop's time zone. The Allocate form turns "8:30" into the exact moment for Airtable using this.
+    "WORKSHOP_TZ": "Australia/Perth",
     "DAY_START": "7",                           // first hour shown on the floor screen (7 = 7am)
     "DAY_END": "19"                             // last hour shown (19 = 7pm). Text in quotes, the Worker turns it into a number
   }
