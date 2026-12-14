@@ -39,9 +39,88 @@ export default {
     if (url.pathname === "/api/booking") {
       return handleBooking(env, url);
     }
+    // NEW (step 20): THE THIRD DOOR, for CREATING a booking from our own branded form page (public/book.html).
+    // POST means "here is something to store" (the other two doors are GET: "give me something").
+    if (url.pathname === "/api/book" && request.method === "POST") {
+      return handleNewBooking(env, request);
+    }
     return new Response("Not found", { status: 404 });
   }
 };
+
+// ---------- NEW (step 20): CREATING A BOOKING ----------
+// WHY field IDs (fldXXXX) and not names: a name can be reworded in Airtable one day and silently break the form.
+// An ID never changes. Each line says: our form's word = Airtable's field.
+// These are the same fields the Airtable "New booking" form fills, so the existing automations (link customer,
+// link vehicle, calendar title) run exactly as before.
+const BOOKING_FIELDS = {
+  mobile:  "fldKxHbjg7jRKajmi",
+  first:   "fldqll0a4cS8C0YZB",
+  middle:  "fldc8WcowF7UcKkGQ",
+  last:    "fldhrogb71rINRgFB",
+  company: "fld01NnTx4KXY7c0P",
+  email:   "fld5OzNA7ij3ql6fU",
+  rego:    "flde4NkzU4LIeTpmA",
+  make:    "fldN18cGZX1TvKyy4",
+  model:   "fldzgtcBd7z4geeWL",
+  work:    "fldOyzxnK0j6nIHeZ",
+  hours:   "fldnhBZ4Ba4tHBl4X",
+  date:    "fld3LMz33pOJig6ju",
+  status:  "fldv1EmuxlQKuGiH3"
+};
+
+async function handleNewBooking(env, request) {
+  // Lock 1: the office key (same one as the booking-details door). Fail closed if it was never set.
+  let body;
+  try { body = await request.json(); } catch (e) { return jsonReply({ error: "That did not look like a booking." }, 400); }
+  if (!env.OFFICE_KEY || body.officekey !== env.OFFICE_KEY) {
+    return jsonReply({ error: "This form needs the office link (with the office key on the end)." }, 401);
+  }
+  // Lock 2: a "honeypot". The page has a hidden box that real people never see or fill. Robots fill every box.
+  // If it has anything in it we pretend all went well and store nothing.
+  if (body.website) return jsonReply({ ok: true }, 200);
+
+  // The write uses its OWN token, separate from the read-only one, so the screens can never change data.
+  const token = env.AIRTABLE_WRITE_TOKEN;
+  if (!token) return jsonReply({ error: "AIRTABLE_WRITE_TOKEN is not set on the server yet." }, 500);
+
+  // Check the required answers again here. The page checks too, but the server must never trust the page.
+  const text = function (v) { return (v == null ? "" : String(v)).trim(); };
+  const need = ["mobile", "rego", "make", "model", "work", "date"];
+  for (const k of need) {
+    if (!text(body[k])) return jsonReply({ error: "Please fill in: " + k + "." }, 400);
+  }
+  const hours = Number(body.hours);
+  if (!(hours > 0 && hours <= 100)) return jsonReply({ error: "Estimated hours must be a number above 0." }, 400);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text(body.date))) return jsonReply({ error: "Booked date looks wrong." }, 400);
+
+  const fields = {};
+  fields[BOOKING_FIELDS.mobile] = text(body.mobile);
+  fields[BOOKING_FIELDS.rego]   = text(body.rego).toUpperCase();
+  fields[BOOKING_FIELDS.make]   = text(body.make);
+  fields[BOOKING_FIELDS.model]  = text(body.model);
+  fields[BOOKING_FIELDS.work]   = text(body.work);
+  fields[BOOKING_FIELDS.hours]  = hours;
+  fields[BOOKING_FIELDS.date]   = text(body.date);
+  fields[BOOKING_FIELDS.status] = "Booked";
+  // Optional answers are only sent when filled in, so we never overwrite with blanks.
+  for (const k of ["first", "middle", "last", "company", "email"]) {
+    if (text(body[k])) fields[BOOKING_FIELDS[k]] = text(body[k]);
+  }
+
+  const reply = await fetch("https://api.airtable.com/v0/" + env.BASE_ID + "/" + env.JOBS_TABLE_ID, {
+    method: "POST",
+    headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: fields })
+  });
+  if (!reply.ok) {
+    // Show Airtable's reason to the person (e.g. an email that is not an email), but never the token.
+    let why = "Airtable would not save it.";
+    try { const e = await reply.json(); if (e.error && e.error.message) why = e.error.message; } catch (e) {}
+    return jsonReply({ error: why }, 502);
+  }
+  return jsonReply({ ok: true }, 200);
+}
 
 // CHANGED (step 8): the four constants that used to be typed here (BASE_ID, TABLE_ID, LEAVE_TABLE_ID,
 // TASKS_TABLE_ID) are gone. They now live in the "vars" block of wrangler.jsonc and arrive as env.BASE_ID etc.

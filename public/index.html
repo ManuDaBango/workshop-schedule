@@ -135,6 +135,16 @@
   .swatch.booked { background: var(--st-booked); }  .swatch.arrived { background: var(--st-arrived); }  .swatch.inprogress { background: var(--st-progress); }
   .swatch.approval { background: var(--st-approval); }  .swatch.parts { background: var(--st-parts); }  .swatch.ready { background: var(--st-ready); }
   .swatch.collected { background: var(--st-paid); }  .swatch.unpaid { background: var(--st-unpaid); }  .swatch.parked { background: var(--st-parked); }
+  /* NEW (step 19): the week grid. Cells shrink with the screen; chips inside wrap onto two lines instead of being cut off. */
+  .weekgrid   { display: grid; gap: 6px; margin-top: 4px; min-width: 700px; }   /* on a phone the week scrolls sideways instead of squashing */
+  #board      { overflow-x: auto; }
+  .wkhead     { font-size: 15px; font-weight: bold; color: var(--muted); padding: 4px 6px; border-bottom: 2px solid var(--line); }
+  .wkhead.today { color: var(--alert); border-bottom: 2px dashed var(--alert); }
+  .wkhead small { font-weight: normal; }
+  .wkname     { font-weight: bold; font-size: 20px; padding-top: 8px; }
+  .wkcell     { min-height: 54px; padding: 4px; background: var(--lane); border-radius: 6px; min-width: 0; }
+  .wkcell.today { outline: 2px dashed var(--alert); outline-offset: -2px; }
+  .wkcell .chip { display: block; margin: 0 0 4px; padding: 5px 7px; font-size: 13px; line-height: 1.25; word-break: break-word; }
   #status { color: var(--muted); margin-top: 16px; font-size: 14px; }
   .error  { color: var(--alert); font-size: 18px; }
 </style>
@@ -843,33 +853,48 @@ function showWeek() {
   lastDay.setDate(nextMonday.getDate() - 1);              // the Sunday
   const weekLastKey = dateKey(lastDay);
 
-  // CHANGED (step 14): ONE LINE PER DAY. Before, all of a technician's chips flowed together, so 3 days could share a line.
-  // Now each technician is a block and each day (Mon to Fri) is its own line. Sat and Sun only appear if something is booked then.
+  // CHANGED (step 19): A GRID, like the mockup. Technicians are rows, days are columns.
+  // WHY: you can now read across to compare who is busy on a day, instead of reading down one technician at a time.
+  // Analogy: a wall planner. CSS "grid" does the lining up for us: we only say how many columns, and hand it the cells in order.
   const todayKey = dateKey(new Date());
-  let html = unallocatedHtml();   // CHANGED (step 16): the "To allocate" strip sits above the week
+  // Saturday and Sunday get a column only if something is booked or someone is on leave then; otherwise the week is Mon-Fri.
+  let dayCount = 5;
+  for (let d = 5; d < 7; d++) {
+    const day = new Date(monday);
+    day.setDate(monday.getDate() + d);
+    const key = dateKey(day);
+    if (allocations.some(a => sameDay(a.start, day)) || leaveList.some(l => l.start <= key && key <= l.end)) dayCount = d + 1;
+  }
+  let html = unallocatedHtml();   // the "To allocate" strip sits above the week
+  html += '<div class="weekgrid" style="grid-template-columns: 100px repeat(' + dayCount + ', minmax(0, 1fr));">';
+  html += '<div class="wkhead"></div>';
+  for (let d = 0; d < dayCount; d++) {
+    const day = new Date(monday);
+    day.setDate(monday.getDate() + d);
+    const isToday = dateKey(day) === todayKey;
+    html += '<div class="wkhead' + (isToday ? ' today' : '') + '">'
+          + day.toLocaleDateString("en-AU", { weekday: "short", day: "numeric" }) + (isToday ? ' <small>now</small>' : '') + '</div>';
+  }
   for (const tech of techs) {
     const myLeave = leaveList.filter(l => l.tech === tech && l.start <= weekLastKey && l.end >= weekFirstKey);
-    html += '<div class="techblock"><div class="name">' + tech + '</div><div class="days">';
-    for (let d = 0; d < 7; d++) {
+    html += '<div class="wkname">' + tech + '</div>';
+    for (let d = 0; d < dayCount; d++) {
       const day = new Date(monday);
       day.setDate(monday.getDate() + d);
       const key = dateKey(day);
-      // this tech's jobs that start on THIS day, earliest first (sameDay compares calendar days)
       const jobs = allocations
         .filter(a => a.tech === tech && sameDay(a.start, day))
         .sort((x, y) => x.start - y.start);
-      const away = myLeave.find(l => l.start <= key && key <= l.end);   // on leave this day? (text dates compare fine)
-      if (d >= 5 && jobs.length === 0 && !away) continue;               // skip an empty Saturday or Sunday
-      html += '<div class="dayline' + (key === todayKey ? ' today' : '') + '"><div class="daylabel">'
-            + day.toLocaleDateString("en-AU", { weekday: "short", day: "numeric" }) + '</div><div>';
+      const away = myLeave.find(l => l.start <= key && key <= l.end);
+      html += '<div class="wkcell' + (key === todayKey ? ' today' : '') + '">';
       for (const a of jobs) {
-        html += '<span class="chip ' + (a.overrun ? "overrun" : a.status) + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '">' + a.text + '</span>';
+        html += '<div class="chip ' + (a.overrun ? "overrun" : a.status) + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '">' + a.text + '</div>';
       }
-      if (away) html += '<span class="chip leavechip">' + away.type + '</span>';
-      html += '</div></div>';
+      if (away) html += '<div class="chip leavechip">' + away.type + '</div>';
+      html += '</div>';
     }
-    html += '</div></div>';
   }
+  html += '</div>';
   html += holdListHtml();   // NEW (step 9): the Long Term Hold list sits under the week
   html += runnerTasksHtml() + legendHtml();   // NEW (step 18): runner tasks, then the colour legend, at the bottom
   document.getElementById("board").innerHTML = html;
