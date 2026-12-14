@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<!-- NEW (step 21): WITHOUT THIS LINE A PHONE PRETENDS TO BE A 980-PIXEL-WIDE SCREEN AND SHRINKS EVERYTHING TO TINY TEXT.
+     It says: lay the page out at the real width of the device. -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Workshop schedule</title>
 <style>
   /* =====================================================================
@@ -79,8 +82,10 @@
   .runnerrow .name { width: 160px; }
   #stale   { display: none; background: var(--alert); color: white; font-size: 24px; font-weight: bold;
              padding: 14px 18px; margin: -24px -24px 20px; }
-  #touchbar { margin-top: 20px; }
-  #touchbar button { font-size: 22px; padding: 14px 22px; margin: 0 10px 10px 0; border: 0; border-radius: 8px;
+  /* CHANGED (step 21): the button bar sticks to the bottom of the screen, so it is always under your thumb. */
+  #touchbar { position: sticky; bottom: 0; margin: 16px -24px -24px; padding: 10px 24px; background: rgba(255,255,255,0.96); border-top: 1px solid var(--line); z-index: 5; }
+  #touchbar:empty { display: none; }
+  #touchbar button { font-size: 20px; padding: 14px 20px; margin: 0 8px 0 0; border: 0; border-radius: 8px;
                      background: var(--accent); color: var(--on-accent); }
   #touchbar button:active { background: var(--st-parked); }
   .holdbar    { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 15px; color: var(--muted); }
@@ -145,6 +150,19 @@
   .wkcell     { min-height: 54px; padding: 4px; background: var(--lane); border-radius: 6px; min-width: 0; }
   .wkcell.today { outline: 2px dashed var(--alert); outline-offset: -2px; }
   .wkcell .chip { display: block; margin: 0 0 4px; padding: 5px 7px; font-size: 13px; line-height: 1.25; word-break: break-word; }
+  /* NEW (step 21): the phone list layout for the daily view. */
+  .techcard { margin-bottom: 14px; }
+  .techname { font-size: 22px; font-weight: bold; margin-bottom: 6px; }
+  .chip.jobrow { display: block; margin: 0 0 6px; padding: 10px 12px; font-size: 16px; line-height: 1.3; }
+  .chip.jobrow b { font-size: 14px; opacity: 0.9; }
+  @media (max-width: 700px) {
+    body { padding: 14px; }
+    h1 { font-size: 26px; }
+    #stale { margin: -14px -14px 14px; }
+    #touchbar { margin: 16px -14px -14px; padding: 8px 14px; display: flex; gap: 8px; }
+    #touchbar button { flex: 1; margin: 0; padding: 14px 6px; font-size: 17px; }
+    .task { width: auto; }
+  }
   #status { color: var(--muted); margin-top: 16px; font-size: 14px; }
   .error  { color: var(--alert); font-size: 18px; }
 </style>
@@ -228,7 +246,7 @@ function goHome() {
   closeDetail();                               // NEW (step 15): never leave a customer's number on the wall
   openParked = -1;                             // NEW (step 14): close any open parked-car card
   showDate = new Date();                       // back to the real today
-  if (SCREEN === "office") showWeek();
+  if (SCREEN === "office") showToday();   // CHANGED (step 21): the office now opens on the DAILY view (the week is crowded on a phone and in demos)
   else if (SCREEN === "runners") showRunners();   // NEW (step 7b)
   else showToday();
 }
@@ -779,11 +797,34 @@ function openAllocateBox() {
 // ---------- 3. DRAWING THE SCREENS ----------
 
 // CHANGED (step 7b): three possible starting screens now: "week", "runners" or "today".
-let currentScreen = SCREEN === "office" ? "week" : SCREEN === "runners" ? "runners" : "today";
+let currentScreen = SCREEN === "runners" ? "runners" : "today";   // CHANGED (step 21): the office starts on today too
+
+// NEW (step 21): is this a phone-sized screen? On one, the hour-by-hour timeline is too cramped to read, so the daily view
+// switches to a LIST: each technician with their jobs one under another, each showing its time.
+function isNarrow() { return window.innerWidth < 700; }
+
+function showTodayList() {
+  const clock = { hour: "numeric", minute: "2-digit" };
+  let html = unallocatedHtml();
+  for (const tech of techs) {
+    const myJobs = allocations.filter(a => a.tech === tech && sameDay(a.start, showDate)).sort((x, y) => x.start - y.start);
+    const leave = leaveFor(tech, showDate);
+    html += '<div class="techcard"><div class="techname">' + tech + '</div>';
+    if (leave) html += '<div class="tag ' + (myJobs.length ? 'bad' : 'info') + '">' + (myJobs.length ? '⚠ ON LEAVE (' : 'On leave: ') + leave.type + (myJobs.length ? ') BUT HAS JOBS' : '') + '</div>';
+    if (myJobs.length === 0 && !leave) html += '<div class="tag info">No jobs</div>';
+    for (const a of myJobs) {
+      html += '<div class="chip jobrow ' + (a.overrun ? "overrun" : a.status) + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '">'
+            + '<b>' + a.start.toLocaleTimeString("en-AU", clock) + ' to ' + a.end.toLocaleTimeString("en-AU", clock) + '</b><br>' + a.text + '</div>';
+    }
+    html += '</div>';
+  }
+  document.getElementById("board").innerHTML = html + runnerTasksHtml() + legendHtml();
+}
 
 function showToday() {
   currentScreen = "today";
   document.getElementById("title").textContent = "Today: " + niceDate(showDate);
+  if (isNarrow()) { showTodayList(); return; }   // NEW (step 21): phone layout
 
   let html = unallocatedHtml() + '<div class="row"><div class="name"></div><div class="ruler">';   // CHANGED (step 16): strip first
   for (let h = DAY_START; h <= DAY_END; h++) {
@@ -944,6 +985,12 @@ function redraw() {
 }
 
 
+// NEW (step 21): turning the phone sideways crosses the 700-pixel line, so redraw when that happens.
+let wasNarrow = isNarrow();
+window.addEventListener("resize", function () {
+  if (isNarrow() !== wasNarrow) { wasNarrow = isNarrow(); redraw(); }
+});
+
 // ---------- 4. KEYS AND THE 20-SECOND RULE ----------
 
 document.addEventListener("keydown", function (event) {
@@ -978,19 +1025,35 @@ function addTouchButton(label, action) {
   document.getElementById("touchbar").appendChild(button);   // put it on the page
 }
 
-if (TOUCH) {
+// CHANGED (step 21): the buttons now ALWAYS show on the office screen. WHY: the office is the one screen people interact
+// with, and on a phone or tablet there is no keyboard for the 1, 2 and arrow keys. Floor and runner TVs are only looked at,
+// so they still show buttons only when the address has &touch=1 (a touchscreen TV).
+if (TOUCH || SCREEN === "office") {
   addTouchButton("◀ Back",  function () { changeDay(-1); });
   addTouchButton("Today",  function () { showDate = new Date(); showToday(); });
   addTouchButton("Week",   function () { showWeek(); });
-  addTouchButton("Runners", function () { showRunners(); });
+  if (SCREEN !== "office") addTouchButton("Runners", function () { showRunners(); });   // the office already shows runner tasks under the schedule
   addTouchButton("Next ▶",  function () { changeDay(1); });
 }
+
+// NEW (step 21): SWIPE. Drag a finger left or right on the daily view to move a day, like a phone calendar.
+// We note where the finger lands, and where it lifts; a long, mostly-sideways move counts as a swipe.
+// (Not on the week screen: there a sideways drag scrolls the grid instead.)
+let swipeX = 0, swipeY = 0;
+document.addEventListener("touchstart", function (e) { swipeX = e.touches[0].clientX; swipeY = e.touches[0].clientY; }, { passive: true });
+document.addEventListener("touchend", function (e) {
+  if (currentScreen !== "today" || !(TOUCH || SCREEN === "office")) return;
+  if (document.getElementById("detail").style.display === "flex") return;   // not while a popup is open
+  const dx = e.changedTouches[0].clientX - swipeX, dy = e.changedTouches[0].clientY - swipeY;
+  if (Math.abs(dx) > 70 && Math.abs(dy) < 40) { changeDay(dx < 0 ? 1 : -1); restartIdleTimer(); }
+}, { passive: true });
 
 let idleTimer;
 function restartIdleTimer() {
   clearTimeout(idleTimer);
   // CHANGED (step 7a): was "showToday()" for every screen; now each screen returns to ITS OWN home.
-  idleTimer = setTimeout(goHome, 20 * 1000);
+  // CHANGED (step 21): the office waits 60 seconds (people read and tap); the TVs still go home after 20.
+  idleTimer = setTimeout(goHome, (SCREEN === "office" ? 60 : 20) * 1000);
 }
 
 
@@ -1065,8 +1128,11 @@ if (!ACCESS_KEY && !DEMO) {   // CHANGED (step 13): demo mode needs no key
   document.getElementById("status").innerHTML = '<span class="error">No access key. Open this page with ?key=YOUR-KEY on the end of the address.</span>';
 }
 // NEW (step 7a): the key hint only makes sense where someone can press keys (the office).
+// CHANGED (step 21): a short hint for touch screens. If the office link has no officekey the jobs stay locked, and we SAY so.
 document.getElementById("hint").textContent = SCREEN === "office"
-  ? "1 = Daily, 2 = Week, left/right arrows = change day (or week, on the week screen). Click a car under Long term hold for details" + (CAN_OPEN ? ", or click any booking for the customer's details" : "") + ". Click the amber strip for jobs waiting to be allocated" + ". Returns to the week after 20 seconds."
+  ? (CAN_OPEN
+      ? "Tap a job for the customer's details. Swipe, or use the buttons below, to change day. Returns to today after a minute."
+      : "Booking details are locked: open the office link (it ends with &officekey=...) to tap a job. You can still change the day with the buttons below.")
   : "";
 
 refresh();                          // once when the page opens
