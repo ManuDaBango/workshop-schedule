@@ -4,104 +4,139 @@
 <meta charset="UTF-8">
 <title>Workshop schedule</title>
 <style>
-  body   { font-family: Arial, sans-serif; background: #1b2a36; color: white; margin: 0; padding: 24px; }
+  /* =====================================================================
+     CHANGED (step 18): WHITE THEME, ALL IN ONE PLACE.
+     Every colour below is a "variable". To rebrand for a new customer, change the values in this
+     block (and the logo/name in the settings). Nothing further down needs touching.
+     Analogy: a paint chart on the wall. The rest of the page just says "use paint #3" and never names a colour.
+     ===================================================================== */
+  :root {
+    --page:      #ffffff;   /* page background */
+    --card:      #ffffff;   /* the rounded cards */
+    --lane:      #eef1f5;   /* the grey strip behind a technician's jobs */
+    --lane-alt:  #e3e8ee;   /* stripes for "on leave" */
+    --text:      #1b2a36;   /* main text, dark navy */
+    --muted:     #5c6b78;   /* smaller grey text */
+    --line:      #d5dbe2;   /* thin borders */
+    --accent:    #1b2a36;   /* buttons and the dark header chips */
+    --on-accent: #ffffff;
+    --alert:     #b3261e;   /* warnings and the "now" line */
+    --font:      Arial, sans-serif;
+    --radius:    10px;
+
+    /* STATUS COLOURS. One per Airtable Status. White text is used except on the two light ones. */
+    --st-booked:   #3f6dbf;   /* Booked: blue */
+    --st-arrived:  #7b66b0;   /* Arrived: purple */
+    --st-progress: #2f7d4b;   /* In progress: green */
+    --st-approval: #f2a23a;   /* Waiting on approval: orange (dark text) */
+    --st-parts:    #c9463d;   /* Waiting on parts: red */
+    --st-ready:    #1e5a3a;   /* Ready: dark green */
+    --st-paid:     #5c6b78;   /* Collected-Paid: grey */
+    --st-unpaid:   #a0285a;   /* Collected-Unpaid: berry, so someone chases the money */
+    --st-parked:   #1f7a8c;   /* Parked: teal */
+  }
+
+  body   { font-family: var(--font); background: var(--page); color: var(--text); margin: 0; padding: 24px; }
   h1     { margin: 0 0 4px; }
-  .hint  { color: #9fb0bd; margin: 0 0 20px; }
+  .hint  { color: var(--muted); margin: 0 0 20px; }
   .row   { display: flex; align-items: center; margin-bottom: 10px; }
   .name  { width: 120px; font-weight: bold; font-size: 22px; flex-shrink: 0; }
-  .track { position: relative; flex: 1; height: 56px; background: #24384a; border-radius: 6px; }
-  .ruler { position: relative; flex: 1; height: 20px; color: #9fb0bd; font-size: 14px; }
+  .track { position: relative; flex: 1; height: 56px; background: var(--lane); border-radius: 6px; }
+  .ruler { position: relative; flex: 1; height: 20px; color: var(--muted); font-size: 14px; }
   .tick  { position: absolute; transform: translateX(-50%); }
-  /* CHANGED (step 5): top and height are no longer fixed here. JavaScript sets them per bar, so overlapping bars sit in separate lanes. */
-  .bar   { position: absolute; border-radius: 6px; padding: 6px 8px;
-           font-size: 15px; overflow: hidden; white-space: nowrap; box-sizing: border-box; background: #1f7a8c; }
-  /* CHANGED (step 10): one colour per status instead of just ready / waiting / everything else.
-     The class names here must match the words returned by statusToClass() below. */
-  .bar.booked     { background: #6b7b88; }                    /* Booked: grey, not yet started */
-  .bar.arrived    { background: #3b7dd8; }                    /* Arrived: blue, car is on site */
-  .bar.inprogress { background: #1f7a8c; }                    /* In progress: teal, being worked on */
-  .bar.approval   { background: #d4a72c; color: #1b2a36; }    /* Waiting on approval: yellow (dark text so it is readable) */
-  .bar.parts      { background: #f28c28; }                    /* Waiting on parts: orange */
-  .bar.ready      { background: #3e8e5a; }                    /* Ready: green */
-  .bar.collected  { background: #2b4a3a; color: #a9c9b5; }    /* Collected: dim green, stays visible so past work shows */
-  .bar.parked     { background: #7a5cc7; }                    /* Parked: purple */
-  /* NEW: overrun slices get a dashed orange outline instead of a solid colour */
-  .bar.overrun { background: transparent; border: 2px dashed #f28c28; color: #f8c08a; }
-  .now   { position: absolute; top: 0; bottom: 0; width: 3px; background: #ff5a4f; }
-  .chip  { background: #1f7a8c; border-radius: 6px; padding: 8px 10px; margin: 0 8px 6px 0; font-size: 15px; display: inline-block; }
-  /* CHANGED (step 10): the small runner chips use the same colours as the bars */
-  .chip.booked { background: #6b7b88; }  .chip.arrived { background: #3b7dd8; }  .chip.inprogress { background: #1f7a8c; }
-  .chip.approval { background: #d4a72c; color: #1b2a36; }  .chip.parts { background: #f28c28; }
-  .chip.ready { background: #3e8e5a; }  .chip.collected { background: #2b4a3a; color: #a9c9b5; }  .chip.parked { background: #7a5cc7; }
-  .chip.overrun { background: transparent; border: 2px dashed #f28c28; }
-  /* NEW: a message box for errors and the "last updated" time */
-  /* NEW (step 5b): clash and leave styling */
+  .bar   { position: absolute; border-radius: 6px; padding: 6px 8px; color: #fff;
+           font-size: 15px; overflow: hidden; white-space: nowrap; box-sizing: border-box; background: var(--st-progress); }
+  /* The class names here must match the words returned by statusToClass() below. */
+  .bar.booked     { background: var(--st-booked); }
+  .bar.arrived    { background: var(--st-arrived); }
+  .bar.inprogress { background: var(--st-progress); }
+  .bar.approval   { background: var(--st-approval); color: var(--text); }
+  .bar.parts      { background: var(--st-parts); }
+  .bar.ready      { background: var(--st-ready); }
+  .bar.collected  { background: var(--st-paid); }
+  .bar.unpaid     { background: var(--st-unpaid); }
+  .bar.parked     { background: var(--st-parked); }
+  .bar.overrun { background: #fff; border: 2px dashed var(--st-approval); color: #9a5a00; }
+  .now   { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--alert); }
+  .chip  { background: var(--st-progress); color: #fff; border-radius: 6px; padding: 8px 10px; margin: 0 8px 6px 0; font-size: 15px; display: inline-block; }
+  .chip.booked { background: var(--st-booked); }  .chip.arrived { background: var(--st-arrived); }  .chip.inprogress { background: var(--st-progress); }
+  .chip.approval { background: var(--st-approval); color: var(--text); }  .chip.parts { background: var(--st-parts); }
+  .chip.ready { background: var(--st-ready); }  .chip.collected { background: var(--st-paid); }  .chip.parked { background: var(--st-parked); }  .chip.unpaid { background: var(--st-unpaid); }
+  .chip.overrun { background: #fff; border: 2px dashed var(--st-approval); color: #9a5a00; }
   .name small  { display: block; font-size: 13px; font-weight: normal; margin-top: 2px; }
-  .track.clash { outline: 3px solid #ff5a4f; }
-  .track.leave { background: repeating-linear-gradient(45deg, #24384a, #24384a 12px, #2d4558 12px, #2d4558 24px); }
-  .tag.bad     { color: #ff8a80; font-weight: bold; }
-  .tag.info    { color: #9fb0bd; }
-  .chip.leavechip { background: #4a5a68; }
-  /* NEW (step 7b): the runners' task cards. Bigger text because they are read from across the yard. */
-  .task        { display: inline-block; vertical-align: top; width: 300px; margin: 0 12px 12px 0; padding: 12px 14px;
-                 border-radius: 8px; background: #1f7a8c; font-size: 22px; box-sizing: border-box; }
-  .task small  { display: block; margin-top: 6px; font-size: 15px; color: #d6e4ec; }
-  .task.doing  { background: #f28c28; }
-  .task.done   { background: #3e8e5a; opacity: 0.55; text-decoration: line-through; }
+  .track.clash { outline: 3px solid var(--alert); }
+  .track.leave { background: repeating-linear-gradient(45deg, var(--lane), var(--lane) 12px, var(--lane-alt) 12px, var(--lane-alt) 24px); }
+  .tag.bad     { color: var(--alert); font-weight: bold; }
+  .tag.info    { color: var(--muted); }
+  .chip.leavechip { background: var(--muted); }
+  /* The runners' task cards. Bigger text because they are read from across the yard. */
+  .task        { display: inline-block; vertical-align: top; width: 300px; margin: 0 12px 12px 0; padding: 12px 14px; color: #fff;
+                 border-radius: 8px; background: var(--st-booked); font-size: 22px; box-sizing: border-box; }
+  .task small  { display: block; margin-top: 6px; font-size: 15px; opacity: 0.9; }
+  .task.doing  { background: var(--st-approval); color: var(--text); }
+  .task.done   { background: var(--st-progress); opacity: 0.55; text-decoration: line-through; }
   .runnerrow   { margin-bottom: 18px; }
   .runnerrow .name { width: 160px; }
-  /* NEW (step 7c): the red "this screen may be out of date" banner */
-  #stale   { display: none; background: #b3261e; color: white; font-size: 24px; font-weight: bold;
+  #stale   { display: none; background: var(--alert); color: white; font-size: 24px; font-weight: bold;
              padding: 14px 18px; margin: -24px -24px 20px; }
-  /* NEW (step 7c): big touch buttons, only built when the address has &touch=1 */
   #touchbar { margin-top: 20px; }
   #touchbar button { font-size: 22px; padding: 14px 22px; margin: 0 10px 10px 0; border: 0; border-radius: 8px;
-                     background: #2d4558; color: white; }
-  #touchbar button:active { background: #1f7a8c; }
-  /* CHANGED (step 14): the Long Term Hold list is now ONE slim line of small tags. Click a tag to open its details. */
-  .holdbar    { margin-top: 18px; padding-top: 10px; border-top: 1px solid #2d4558; font-size: 15px; color: #9fb0bd; }
-  .holdbar b  { color: white; margin-right: 10px; font-size: 16px; }
-  .parktag    { display: inline-block; background: #3b3358; color: white; border-radius: 6px; padding: 4px 9px; margin: 0 6px 4px 0;
-                font-size: 14px; cursor: pointer; border: 2px solid transparent; }
-  .parktag.attention { border-color: #ff8a80; }      /* overdue or needs chasing: red outline */
-  .parktag.open      { background: #5a4b8a; }
-  .parkcard   { width: 360px; margin: 6px 0 0; padding: 12px 14px; border-radius: 8px; background: #3b3358; font-size: 18px; box-sizing: border-box; }
-  .parkcard small { display: block; margin-top: 6px; font-size: 15px; color: #d6d0ee; }
-  .parkcard .late { color: #ff8a80; font-weight: bold; }
-  /* NEW (step 14): the week view. One technician = one block. Inside it, ONE LINE PER DAY. */
-  .techblock  { display: flex; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid #2d4558; }
+                     background: var(--accent); color: var(--on-accent); }
+  #touchbar button:active { background: var(--st-parked); }
+  .holdbar    { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 15px; color: var(--muted); }
+  .holdbar b  { color: var(--text); margin-right: 10px; font-size: 16px; }
+  .parktag    { display: inline-block; background: #fff; color: var(--text); border-radius: 6px; padding: 4px 9px; margin: 0 6px 4px 0;
+                font-size: 14px; cursor: pointer; border: 2px dashed var(--muted); }
+  .parktag.attention { border-color: var(--alert); }
+  .parktag.open      { background: var(--lane); }
+  .parkcard   { width: 360px; margin: 6px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--lane); font-size: 18px; box-sizing: border-box; }
+  .parkcard small { display: block; margin-top: 6px; font-size: 15px; color: var(--muted); }
+  .parkcard .late { color: var(--alert); font-weight: bold; }
+  .techblock  { display: flex; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   .techblock .name { width: 110px; padding-top: 4px; }
   .days       { flex: 1; }
   .dayline    { display: flex; align-items: flex-start; min-height: 30px; padding: 2px 0; }
-  .dayline.today { background: #22394a; border-radius: 6px; }
-  .daylabel   { width: 80px; flex-shrink: 0; color: #9fb0bd; font-size: 15px; padding: 6px 0 0 6px; }
+  .dayline.today { background: var(--lane); border-radius: 6px; }
+  .daylabel   { width: 80px; flex-shrink: 0; color: var(--muted); font-size: 15px; padding: 6px 0 0 6px; }
   .dayline .chip { padding: 4px 9px; margin: 0 6px 2px 0; font-size: 15px; }
-  /* NEW (step 15): the booking details box. A dark overlay over the whole screen with a card in the middle. */
+  /* The popup (booking details, runner task details, to-allocate list). */
   .clickable  { cursor: pointer; }
-  #detail     { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6);
+  #detail     { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(27,42,54,0.45);
                 align-items: center; justify-content: center; z-index: 10; }
   .detailcard { position: relative; width: 560px; max-width: 92vw; max-height: 92vh; overflow: auto; box-sizing: border-box;
-                background: #24384a; border-radius: 12px; padding: 22px 26px; font-size: 18px; box-shadow: 0 8px 40px rgba(0,0,0,0.6); }
+                background: var(--card); color: var(--text); border-radius: 12px; padding: 22px 26px; font-size: 18px; box-shadow: 0 8px 40px rgba(0,0,0,0.3); }
   .detailcard h2 { margin: 0 40px 2px 0; font-size: 28px; }
-  .detailcard .sub { color: #9fb0bd; margin-bottom: 4px; font-size: 16px; }
-  .detailcard .sect { margin-top: 12px; padding-top: 10px; border-top: 1px solid #2d4558; }
-  .detailcard h3 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: #9fb0bd; }
+  .detailcard .sub { color: var(--muted); margin-bottom: 4px; font-size: 16px; }
+  .detailcard .sect { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .detailcard h3 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
   .detailcard .line { margin: 3px 0; }
-  .detailcard .line span { display: inline-block; width: 100px; color: #9fb0bd; }
-  .detailcard a.call { color: #7fd1ff; font-size: 28px; font-weight: bold; text-decoration: none; }
-  .detailcard .alert { color: #ff8a80; font-weight: bold; }
-  .detailcard .note { background: #1b2a36; border-radius: 6px; padding: 8px 10px; margin-top: 6px; font-size: 16px; white-space: pre-wrap; }
-  .detailcard a.openlink { display: inline-block; margin-top: 16px; padding: 10px 16px; background: #1f7a8c; color: white;
+  .detailcard .line span { display: inline-block; width: 100px; color: var(--muted); }
+  .detailcard a.call { color: #0b5cad; font-size: 28px; font-weight: bold; text-decoration: none; }
+  .detailcard .alert { color: var(--alert); font-weight: bold; }
+  .detailcard .note { background: var(--lane); border-radius: 6px; padding: 8px 10px; margin-top: 6px; font-size: 16px; white-space: pre-wrap; }
+  .detailcard a.openlink { display: inline-block; margin-top: 16px; padding: 10px 16px; background: var(--accent); color: var(--on-accent);
                            border-radius: 8px; text-decoration: none; font-size: 16px; }
-  .detailclose { position: absolute; top: 14px; right: 16px; background: #2d4558; color: white; border: 0; border-radius: 8px;
+  .detailclose { position: absolute; top: 14px; right: 16px; background: var(--lane); color: var(--text); border: 0; border-radius: 8px;
                  padding: 8px 12px; font-size: 16px; cursor: pointer; }
-  /* NEW (step 16): the slim amber "To allocate" strip at the top of the office screen. Click it for the list. */
-  .allocbar   { display: inline-block; margin: 0 0 10px; padding: 6px 12px; border-radius: 6px; background: #d4a72c; color: #1b2a36;
+  .allocbar   { display: inline-block; margin: 0 0 10px; padding: 6px 12px; border-radius: 6px; background: var(--st-approval); color: var(--text);
                 font-size: 16px; font-weight: bold; cursor: pointer; }
-  .detailcard .job { margin: 6px 0; padding: 8px 10px; background: #1b2a36; border-radius: 6px; font-size: 16px; }
-  .detailcard .job small { display: block; color: #9fb0bd; margin-top: 2px; }
-  #status { color: #9fb0bd; margin-top: 16px; font-size: 14px; }
-  .error  { color: #ff8a80; font-size: 18px; }
+  .detailcard .job { margin: 6px 0; padding: 8px 10px; background: var(--lane); border-radius: 6px; font-size: 16px; }
+  .detailcard .job small { display: block; color: var(--muted); margin-top: 2px; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 14px; background: var(--lane); color: var(--text); }
+  /* NEW (step 18): the runner tasks under the schedule, and the colour legend at the very bottom. */
+  .tasksec    { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .tasksec h2 { margin: 0 0 10px; font-size: 20px; }
+  .tasksec .who { display: inline-block; font-weight: bold; margin-right: 10px; min-width: 70px; }
+  .tasksec .task { width: auto; font-size: 16px; padding: 8px 12px; margin: 0 8px 8px 0; cursor: pointer; }
+  .legend     { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--line);
+                font-size: 14px; color: var(--muted); }
+  .legend .key { display: inline-flex; align-items: center; gap: 6px; }
+  .legend .swatch { width: 16px; height: 16px; border-radius: 4px; display: inline-block; }
+  .swatch.booked { background: var(--st-booked); }  .swatch.arrived { background: var(--st-arrived); }  .swatch.inprogress { background: var(--st-progress); }
+  .swatch.approval { background: var(--st-approval); }  .swatch.parts { background: var(--st-parts); }  .swatch.ready { background: var(--st-ready); }
+  .swatch.collected { background: var(--st-paid); }  .swatch.unpaid { background: var(--st-unpaid); }  .swatch.parked { background: var(--st-parked); }
+  #status { color: var(--muted); margin-top: 16px; font-size: 14px; }
+  .error  { color: var(--alert); font-size: 18px; }
 </style>
 </head>
 <body>
@@ -313,7 +348,7 @@ function makeDemoData() {
       [[7.5 + (i % 2) * 0.5, 11.5 + (i % 2) * 0.5], [12.5 + (i % 2) * 0.5, 16 + (i % 2) * 0.5]].forEach(function (slot) {
         const w = work[n % work.length];
         let status = "Booked";
-        if (daysFromToday < 0) status = daysFromToday === -1 ? "Ready" : "Collected";
+        if (daysFromToday < 0) status = daysFromToday === -1 ? "Ready" : "Collected-Paid";   // CHANGED (step 17)
         else if (daysFromToday === 0) status = todayStatuses[n % todayStatuses.length];
         slices.push({
           id: "demo" + n,
@@ -333,7 +368,7 @@ function makeDemoData() {
 
   const todayKey = dateKey(today0);
   const tasks = [
-    { text: "Collect brake pads from supplier", runner: "Kim", job: "15301 // Tom // Hilux // Brake pads", status: "Doing", date: todayKey },
+    { text: "Collect brake pads from supplier", runner: "Kim", job: "15301 // Tom // Hilux // Brake pads", status: "Doing", date: todayKey, notes: "Ask for the Bendix pads at the trade counter. Back before 2pm." },
     { text: "Drop customer car home",           runner: "Kim", job: "15300 // Jess // Corolla // Logbook service", status: "To do", date: todayKey },
     { text: "Pick up water pump",               runner: "Ali", job: "15302 // Mel // A4 // Water pump", status: "Done", date: todayKey },
     { text: "Rearrange back lot",               runner: "Ali", job: "", status: "To do", date: todayKey }
@@ -375,13 +410,30 @@ const STATUS_CLASSES = {
   "Waiting on approval": "approval",
   "Waiting on parts":    "parts",
   "Ready":               "ready",
-  "Collected":           "collected",
+  "Collected-Paid":      "collected",   // CHANGED (step 17): "Collected" was renamed in Airtable
+  "Collected-Unpaid":    "unpaid",      // NEW (step 17): car has gone but the bill is not paid yet
+  "Collected":           "collected",   // old name kept so an unrenamed base still shows correctly
   "Parked":              "parked"
 };
 
 function statusToClass(status) {
   // If Airtable sends a status we do not know (or none), fall back to grey "booked".
   return STATUS_CLASSES[status] || "booked";
+}
+
+// NEW (step 18): THE COLOUR LEGEND. A list of [label shown, CSS class] pairs, in the order they appear.
+// To add a status later: one line here, one line in STATUS_CLASSES, and one colour in the :root block at the top.
+const LEGEND = [
+  ["Booked", "booked"], ["Arrived", "arrived"], ["In progress", "inprogress"], ["Waiting on approval", "approval"],
+  ["Waiting on parts", "parts"], ["Ready", "ready"], ["Collected-Paid", "collected"], ["Collected-Unpaid", "unpaid"], ["Parked", "parked"]
+];
+
+// Builds the strip of coloured squares with their names. It sits at the bottom of the daily and weekly screens.
+// map() turns each pair into a bit of HTML and join("") glues the bits together.
+function legendHtml() {
+  return '<div class="legend">' + LEGEND.map(function (item) {
+    return '<span class="key"><span class="swatch ' + item[1] + '"></span>' + item[0] + '</span>';
+  }).join("") + '</div>';
 }
 
 
@@ -638,10 +690,56 @@ document.addEventListener("click", function (event) {
   // clicking the Close button, or the dark area around the card, closes the box
   if (event.target.closest("[data-close]") || event.target.id === "detail") { closeDetail(); restartIdleTimer(); return; }
   if (event.target.closest("[data-alloc]")) { openAllocateBox(); restartIdleTimer(); return; }   // NEW (step 16)
+  // NEW (step 18): a runner task opens its popup on EVERY screen. Its details are not private, unlike a booking's customer details.
+  const taskEl = event.target.closest("[data-task]");
+  if (taskEl) { openTaskBox(Number(taskEl.getAttribute("data-task"))); restartIdleTimer(); return; }
   if (!CAN_OPEN) return;
   const item = event.target.closest("[data-slice]");
   if (item && item.getAttribute("data-slice")) { openDetail(item.getAttribute("data-slice")); restartIdleTimer(); }
 });
+
+
+// ---------- NEW (step 18): RUNNER TASKS UNDER THE SCHEDULE, AND THEIR POPUP ----------
+// WHY: the schedule shows the technicians' work; the runners' jobs (collect parts, move a car) belong on the same screen.
+// Each task card carries data-task="3", its position in taskList. A click anywhere on it opens the popup (see the click handler).
+function runnerTasksHtml() {
+  const key = dateKey(showDate);
+  const names = [...new Set(taskList.filter(t => t.date === key).map(t => t.runner || "Unassigned"))].sort();
+  let html = '<div class="tasksec"><h2>Runner tasks: ' + niceDate(showDate) + '</h2>';
+  if (names.length === 0) html += '<span class="tag info">No runner tasks for this day.</span>';
+  for (const name of names) {
+    html += '<div><span class="who">' + esc(name) + '</span>';
+    taskList.forEach(function (t, i) {
+      if (t.date !== key || (t.runner || "Unassigned") !== name) return;
+      const cls = t.status === "Doing" ? "doing" : t.status === "Done" ? "done" : "";
+      html += '<div class="task ' + cls + '" data-task="' + i + '">' + esc(t.text) + '</div>';
+    });
+    html += '</div>';
+  }
+  return html + '</div>';
+}
+
+// The popup for one task. Shows what the runner needs: what, who, which job, and the extra detail from Airtable's Notes field.
+function openTaskBox(i) {
+  const t = taskList[i];
+  if (!t) return;
+  detailId = "task";   // not a booking id, so a late booking answer cannot overwrite this box
+  const parts = (t.job || "").split(" // ");   // "15302 // Sam // Hilux // Service // 3.5h"
+  let html = '<h2>' + esc(t.text) + '</h2>'
+           + '<div class="sub">' + esc(t.runner || "Unassigned") + ' · <span class="pill">' + esc(t.status) + '</span>'
+           + (t.date ? ' · ' + niceDate(new Date(t.date + "T00:00:00")) : '') + '</div>';
+  if (t.job) {
+    html += '<div class="sect"><h3>For this job</h3>'
+          + '<div class="line"><span>Job no</span>' + esc(parts[0] || "") + '</div>'
+          + (parts[1] ? '<div class="line"><span>Customer</span>' + esc(parts[1]) + '</div>' : '')
+          + (parts[2] ? '<div class="line"><span>Car</span>' + esc(parts[2]) + '</div>' : '')
+          + (parts[3] ? '<div class="line"><span>Work</span>' + esc(parts[3]) + '</div>' : '')
+          + '</div>';
+  }
+  html += '<div class="sect"><h3>More detail</h3>'
+        + (t.notes ? '<div class="note">' + esc(t.notes) + '</div>' : '<div class="sub">No extra detail was added.</div>') + '</div>';
+  drawDetail(html);
+}
 
 
 // ---------- NEW (step 16): THE "TO ALLOCATE" STRIP ----------
@@ -715,6 +813,7 @@ function showToday() {
     if (sameDay(showDate, new Date())) html += nowLine();   // red line only on the real today
     html += '</div></div>';
   }
+  html += runnerTasksHtml() + legendHtml();   // NEW (step 18): runner tasks, then the colour legend, at the bottom
   document.getElementById("board").innerHTML = html;
 }
 
@@ -772,6 +871,7 @@ function showWeek() {
     html += '</div></div>';
   }
   html += holdListHtml();   // NEW (step 9): the Long Term Hold list sits under the week
+  html += runnerTasksHtml() + legendHtml();   // NEW (step 18): runner tasks, then the colour legend, at the bottom
   document.getElementById("board").innerHTML = html;
 }
 
@@ -803,7 +903,7 @@ function showRunners() {
         const parts = t.job.split(" // ");
         jobText = '<small>' + parts[0] + (parts[2] ? ' ' + parts[2] : '') + '</small>';
       }
-      html += '<div class="task ' + cls + '">' + t.text + jobText + '</div>';
+      html += '<div class="task ' + cls + '" data-task="' + taskList.indexOf(t) + '">' + t.text + jobText + '</div>';   // CHANGED (step 18): tap for the popup
     }
     html += '</div></div>';
   }

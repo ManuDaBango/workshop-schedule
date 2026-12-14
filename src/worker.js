@@ -130,7 +130,8 @@ async function handleSchedule(env) {
       runner: firstItem(f["Runner name"]),   // lookup field we added to Support tasks
       job:    firstItem(f["Job label"]),     // lookup field we added; empty for jobs-less tasks like "Rearrange back lot"
       status: f["Status"] || "To do",
-      date:   f["Date"]                      // plain date text like "2026-12-09"
+      date:   f["Date"],                     // plain date text like "2026-12-09"
+      notes:  f["Notes"] || ""               // NEW (step 18): extra detail shown when a runner task is tapped
     };
   });
 
