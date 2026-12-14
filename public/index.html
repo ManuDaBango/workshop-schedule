@@ -56,8 +56,13 @@
   .track { position: relative; flex: 1; height: 56px; background: var(--lane); border-radius: 6px; }
   .ruler { position: relative; flex: 1; height: 20px; color: var(--muted); font-size: 14px; }
   .tick  { position: absolute; transform: translateX(-50%); }
-  .bar   { position: absolute; border-radius: 6px; padding: 6px 8px; color: #fff;
-           font-size: 17px; overflow: hidden; white-space: nowrap; box-sizing: border-box; background: var(--st-progress); }
+  /* CHANGED (step 25): schedule text is about a third smaller (17px -> 12px) and uses a narrow (condensed) font,
+     so far more of "D1301 / Hugh Gray / Patrol / Suspension / 2h" fits inside each bar. The font list is tried in
+     order: the first one found on the screen is used (Android has Roboto Condensed, Apple has Avenir Next
+     Condensed, Windows has Arial Narrow), otherwise it falls back to the normal font. */
+  .bar   { position: absolute; border-radius: 6px; padding: 4px 6px; color: #fff;
+           font-family: "Roboto Condensed", "Avenir Next Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+           font-size: 12px; line-height: 1.25; letter-spacing: -0.1px; overflow: hidden; display: flex; align-items: center; white-space: nowrap; box-sizing: border-box; background: var(--st-progress); }
   /* The class names here must match the words returned by statusToClass() below. */
   .bar.booked     { background: var(--st-booked); }
   .bar.arrived    { background: var(--st-arrived); }
@@ -70,7 +75,8 @@
   .bar.parked     { background: var(--st-parked); }
   .bar.overrun { background: #fff; border: 2px dashed var(--st-approval); color: #9a5a00; }
   .now   { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--alert); }
-  .chip  { background: var(--st-progress); color: #fff; border-radius: 6px; padding: 8px 10px; margin: 0 8px 6px 0; font-size: 15px; display: inline-block; }
+  /* CHANGED (step 25): week chips are smaller and narrower too */
+  .chip  { background: var(--st-progress); color: #fff; border-radius: 6px; padding: 5px 8px; margin: 0 6px 5px 0; font-size: 13px; font-family: "Roboto Condensed","Avenir Next Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif; display: inline-block; }
   .chip.booked { background: var(--st-booked); }  .chip.arrived { background: var(--st-arrived); }  .chip.inprogress { background: var(--st-progress); }
   .chip.approval { background: var(--st-approval); color: var(--text); }  .chip.parts { background: var(--st-parts); }
   .chip.ready { background: var(--st-ready); }  .chip.collected { background: var(--st-paid); }  .chip.parked { background: var(--st-parked); }  .chip.unpaid { background: var(--st-unpaid); }
@@ -646,6 +652,10 @@ document.addEventListener("click", function (event) {
 
 // esc() makes text safe to put inside HTML: it turns < > & " into harmless look-alikes, so a note typed in Airtable
 // can never act as code on the page. (Always use it for text that came from outside.)
+// NEW (step 25): tidy() is only for what is SHOWN on a bar: it turns " // " into "/" (no spaces) so the text is shorter.
+// The real label keeps its " // " because other code splits the label on it to find the job number, car and so on.
+function tidy(text) { return String(text).replace(/ \/\/ /g, "/"); }
+
 function esc(text) {
   return String(text == null ? "" : text)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -872,7 +882,7 @@ function showToday() {
     const myJobs = allocations.filter(a => a.tech === tech && sameDay(a.start, showDate));
     // NEW (step 5): work out each job's lane, then make the row tall enough for all lanes.
     const laneCount = assignLanes(myJobs);
-    const LANE_H = 52;                                  // pixels per lane
+    const LANE_H = 40;                                  // pixels per lane
     const trackH = laneCount * (LANE_H + 4) + 8;        // lanes plus a little padding
     // NEW (step 5b): the two warnings.
     //  clash = the tech has overlapping jobs (more than one lane was needed)
@@ -893,7 +903,7 @@ function showToday() {
       const width = toPercent(endHours) - left;
       const cls = a.overrun ? "overrun" : a.status;
       const top = 4 + a.lane * (LANE_H + 4);            // NEW: lane 0 at the top, lane 1 below it...
-      html += '<div class="bar ' + cls + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '" style="left:' + left + '%; width:' + width + '%; top:' + top + 'px; height:' + LANE_H + 'px">' + a.text + '</div>';
+      html += '<div class="bar ' + cls + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '" style="left:' + left + '%; width:' + width + '%; top:' + top + 'px; height:' + LANE_H + 'px">' + tidy(a.text) + '</div>';   // CHANGED (step 25): tidy()
     }
     if (sameDay(showDate, new Date())) html += nowLine();   // red line only on the real today
     html += '</div></div>';
@@ -959,7 +969,7 @@ function showWeek() {
         any = true;
         list += '<div class="daytech"><span class="who">' + tech + '</span>';
         for (const a of jobs) {
-          list += '<div class="chip jobrow ' + (a.overrun ? "overrun" : a.status) + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '">' + a.text + '</div>';
+          list += '<div class="chip jobrow ' + (a.overrun ? "overrun" : a.status) + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '">' + tidy(a.text) + '</div>';   // CHANGED (step 25): tidy()
         }
         if (away) list += '<div class="chip jobrow leavechip">' + away.type + '</div>';
         list += '</div>';
@@ -993,7 +1003,7 @@ function showWeek() {
       const away = myLeave.find(l => l.start <= key && key <= l.end);
       html += '<div class="wkcell' + (key === todayKey ? ' today' : '') + '">';
       for (const a of jobs) {
-        html += '<div class="chip ' + (a.overrun ? "overrun" : a.status) + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '">' + a.text + '</div>';
+        html += '<div class="chip ' + (a.overrun ? "overrun" : a.status) + (CAN_OPEN ? ' clickable' : '') + '" data-slice="' + esc(a.id) + '">' + tidy(a.text) + '</div>';   // CHANGED (step 25): tidy()
       }
       if (away) html += '<div class="chip leavechip">' + away.type + '</div>';
       html += '</div>';
