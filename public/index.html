@@ -39,16 +39,25 @@
     --st-parked:   #1f7a8c;   /* Parked: teal */
   }
 
-  body   { font-family: var(--font); background: var(--page); color: var(--text); margin: 0; padding: 24px; }
-  h1     { margin: 0 0 4px; }
-  .hint  { color: var(--muted); margin: 0 0 20px; }
-  .row   { display: flex; align-items: center; margin-bottom: 10px; }
+  /* CHANGED (step 24): the page itself is tighter (16px not 24px) and leaves room at the bottom for the button bar,
+     so "Last updated" is never hidden behind it. Everything that is not the schedule got smaller. */
+  body   { font-family: var(--font); background: var(--page); color: var(--text); margin: 0; padding: 14px 16px 74px; }
+  h1     { margin: 0 0 2px; font-size: 22px; }
+  .hint  { color: var(--muted); margin: 0 0 8px; font-size: 13px; }
+  #brand { font-size: 12px; margin: 0; letter-spacing: 0.04em; text-transform: uppercase; }
+  /* NEW (step 24): a thick, always-visible scroll bar for the whole page. It belongs to the window, so it sits at the very bottom,
+     below "Last updated", and can never overlap the legend. (The old thin one belonged to the schedule box.) */
+  html { scrollbar-width: auto; scrollbar-color: #8a97a3 #e3e8ee; }
+  ::-webkit-scrollbar { width: 16px; height: 16px; }
+  ::-webkit-scrollbar-track { background: #e3e8ee; }
+  ::-webkit-scrollbar-thumb { background: #8a97a3; border-radius: 8px; border: 3px solid #e3e8ee; }
+  .row   { display: flex; align-items: center; margin-bottom: 8px; }
   .name  { width: 120px; font-weight: bold; font-size: 22px; flex-shrink: 0; }
   .track { position: relative; flex: 1; height: 56px; background: var(--lane); border-radius: 6px; }
   .ruler { position: relative; flex: 1; height: 20px; color: var(--muted); font-size: 14px; }
   .tick  { position: absolute; transform: translateX(-50%); }
   .bar   { position: absolute; border-radius: 6px; padding: 6px 8px; color: #fff;
-           font-size: 15px; overflow: hidden; white-space: nowrap; box-sizing: border-box; background: var(--st-progress); }
+           font-size: 17px; overflow: hidden; white-space: nowrap; box-sizing: border-box; background: var(--st-progress); }
   /* The class names here must match the words returned by statusToClass() below. */
   .bar.booked     { background: var(--st-booked); }
   .bar.arrived    { background: var(--st-arrived); }
@@ -81,13 +90,14 @@
   .runnerrow   { margin-bottom: 18px; }
   .runnerrow .name { width: 160px; }
   #stale   { display: none; background: var(--alert); color: white; font-size: 24px; font-weight: bold;
-             padding: 14px 18px; margin: -24px -24px 20px; }
+             padding: 14px 18px; margin: -14px -16px 14px; }
   /* CHANGED (step 21): the button bar sticks to the bottom of the screen, so it is always under your thumb. */
-  #touchbar { position: sticky; bottom: 0; margin: 16px -24px -24px; padding: 10px 24px; background: rgba(255,255,255,0.96); border-top: 1px solid var(--line); z-index: 5; }
+  #touchbar { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 16px; background: rgba(255,255,255,0.97); border-top: 1px solid var(--line); z-index: 5; }
   #touchbar:empty { display: none; }
-  #touchbar button { font-size: 20px; padding: 14px 20px; margin: 0 8px 0 0; border: 0; border-radius: 8px;
-                     background: var(--accent); color: var(--on-accent); }
-  #touchbar button:active { background: var(--st-parked); }
+  /* CHANGED (step 24): same size and shape as the three buttons at the top (pills, 16px bold), in a lighter shade. */
+  #touchbar button { font-size: 16px; font-weight: bold; padding: 10px 16px; margin: 0 8px 0 0; border: 1px solid var(--line); border-radius: 999px;
+                     background: var(--lane-alt); color: var(--text); cursor: pointer; }
+  #touchbar button:active { background: var(--st-parked); color: #fff; }
   .holdbar    { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 15px; color: var(--muted); }
   .holdbar b  { color: var(--text); margin-right: 10px; font-size: 16px; }
   .parktag    { display: inline-block; background: #fff; color: var(--text); border-radius: 6px; padding: 4px 9px; margin: 0 6px 4px 0;
@@ -129,20 +139,20 @@
   .detailcard .job small { display: block; color: var(--muted); margin-top: 2px; }
   .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 14px; background: var(--lane); color: var(--text); }
   /* NEW (step 18): the runner tasks under the schedule, and the colour legend at the very bottom. */
-  .tasksec    { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
-  .tasksec h2 { margin: 0 0 10px; font-size: 20px; }
-  .tasksec .who { display: inline-block; font-weight: bold; margin-right: 10px; min-width: 70px; }
-  .tasksec .task { width: auto; font-size: 16px; padding: 8px 12px; margin: 0 8px 8px 0; cursor: pointer; }
-  .legend     { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--line);
-                font-size: 14px; color: var(--muted); }
+  .tasksec    { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .tasksec h2 { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
+  .tasksec .who { display: inline-block; font-weight: bold; margin-right: 8px; min-width: 60px; font-size: 13px; }
+  .tasksec .task { width: auto; font-size: 13px; padding: 4px 9px; margin: 0 6px 5px 0; border-radius: 6px; cursor: pointer; }
+  .legend     { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line);
+                font-size: 12px; color: var(--muted); }
   .legend .key { display: inline-flex; align-items: center; gap: 6px; }
-  .legend .swatch { width: 16px; height: 16px; border-radius: 4px; display: inline-block; }
+  .legend .swatch { width: 12px; height: 12px; border-radius: 4px; display: inline-block; }
   .swatch.booked { background: var(--st-booked); }  .swatch.arrived { background: var(--st-arrived); }  .swatch.inprogress { background: var(--st-progress); }
   .swatch.approval { background: var(--st-approval); }  .swatch.parts { background: var(--st-parts); }  .swatch.ready { background: var(--st-ready); }
   .swatch.collected { background: var(--st-paid); }  .swatch.unpaid { background: var(--st-unpaid); }  .swatch.parked { background: var(--st-parked); }
   /* NEW (step 19): the week grid. Cells shrink with the screen; chips inside wrap onto two lines instead of being cut off. */
   .weekgrid   { display: grid; gap: 6px; margin-top: 4px; min-width: 700px; }   /* only wide screens see the grid now; phones get the list (step 22) */
-  #board      { overflow-x: auto; }
+  #board      { overflow-x: visible; }   /* CHANGED (step 24): was auto, which drew a thin scroll bar over the legend */
   .wkhead     { font-size: 15px; font-weight: bold; color: var(--muted); padding: 4px 6px; border-bottom: 2px solid var(--line); }
   .wkhead.today { color: var(--alert); border-bottom: 2px dashed var(--alert); }
   .wkhead small { font-weight: normal; }
@@ -162,17 +172,29 @@
   .chip.jobrow { display: block; margin: 0 0 6px; padding: 10px 12px; font-size: 16px; line-height: 1.3; }
   .chip.jobrow b { font-size: 14px; opacity: 0.9; }
   @media (max-width: 700px) {
-    body { padding: 14px; }
-    h1 { font-size: 26px; }
-    #stale { margin: -14px -14px 14px; }
-    #touchbar { margin: 16px -14px -14px; padding: 8px 14px; display: flex; gap: 8px; }
-    #touchbar button { flex: 1; margin: 0; padding: 14px 6px; font-size: 17px; }
+    body { padding: 12px 12px 70px; }
+    h1 { font-size: 20px; }
+    #stale { margin: -12px -12px 12px; }
+    #touchbar { padding: 8px 12px; display: flex; gap: 8px; }
+    #touchbar button { flex: 1; margin: 0; padding: 11px 6px; font-size: 16px; }
     .task { width: auto; }
   }
+  /* NEW (step 24): a phone held sideways is wide but only about 400px tall, so every spare pixel of height matters.
+     Analogy: a letterbox slot. The headings shrink so the schedule gets the slot. */
+  @media (max-height: 520px) {
+    body { padding: 6px 12px 52px; }
+    #brand, #actions { display: none; }
+    h1 { font-size: 15px; margin: 0; }
+    .hint { font-size: 11px; margin: 0 0 4px; }
+    #touchbar { padding: 4px 12px; }
+    #touchbar button { padding: 6px 12px; font-size: 14px; }
+    .legend { display: none; }
+    #status { margin-top: 4px; font-size: 11px; }
+  }
   /* NEW (step 23): the quick-link buttons to the forms. */
-  #actions a { display: inline-block; margin: 0 8px 12px 0; padding: 10px 16px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
-               text-decoration: none; font-size: 16px; font-weight: bold; }
-  #status { color: var(--muted); margin-top: 16px; font-size: 14px; }
+  #actions a { display: inline-block; margin: 0 8px 8px 0; padding: 8px 14px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
+               text-decoration: none; font-size: 14px; font-weight: bold; }
+  #status { color: var(--muted); margin-top: 10px; font-size: 12px; }
   .error  { color: var(--alert); font-size: 18px; }
 </style>
 </head>
@@ -850,7 +872,7 @@ function showToday() {
     const myJobs = allocations.filter(a => a.tech === tech && sameDay(a.start, showDate));
     // NEW (step 5): work out each job's lane, then make the row tall enough for all lanes.
     const laneCount = assignLanes(myJobs);
-    const LANE_H = 44;                                  // pixels per lane
+    const LANE_H = 52;                                  // pixels per lane
     const trackH = laneCount * (LANE_H + 4) + 8;        // lanes plus a little padding
     // NEW (step 5b): the two warnings.
     //  clash = the tech has overlapping jobs (more than one lane was needed)
