@@ -13,7 +13,13 @@
      block (and the logo/name in the settings). Nothing further down needs touching.
      Analogy: a paint chart on the wall. The rest of the page just says "use paint #3" and never names a colour.
      ===================================================================== */
-  :root {
+:root {
+    /* NEW (step 25b): THE BAR TEXT "KNOBS". Change these three numbers/words, save, refresh the page, and look.
+       Nothing else needs to change. */
+    --bar-font-size: 14px;          /* try 12px (small) ... 16px (big) */
+    --bar-letter-spacing: 0px;      /* try -0.2px (tighter) ... 0.3px (airier) */
+    --bar-font: "Roboto Condensed", "Avenir Next Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+                                    /* put Arial first for a wider, easier-to-read font: Arial, sans-serif */
     --page:      #ffffff;   /* page background */
     --card:      #ffffff;   /* the rounded cards */
     --lane:      #eef1f5;   /* the grey strip behind a technician's jobs */
@@ -61,8 +67,8 @@
      order: the first one found on the screen is used (Android has Roboto Condensed, Apple has Avenir Next
      Condensed, Windows has Arial Narrow), otherwise it falls back to the normal font. */
   .bar   { position: absolute; border-radius: 6px; padding: 4px 6px; color: #fff;
-           font-family: "Roboto Condensed", "Avenir Next Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
-           font-size: 12px; line-height: 1.25; letter-spacing: -0.1px; overflow: hidden; display: flex; align-items: center; white-space: nowrap; box-sizing: border-box; background: var(--st-progress); }
+           font-family: var(--bar-font);
+           font-size: var(--bar-font-size); line-height: 1.25; letter-spacing: var(--bar-letter-spacing); overflow: hidden; display: flex; align-items: center; white-space: nowrap; box-sizing: border-box; background: var(--st-progress); }
   /* The class names here must match the words returned by statusToClass() below. */
   .bar.booked     { background: var(--st-booked); }
   .bar.arrived    { background: var(--st-arrived); }
@@ -654,7 +660,11 @@ document.addEventListener("click", function (event) {
 // can never act as code on the page. (Always use it for text that came from outside.)
 // NEW (step 25): tidy() is only for what is SHOWN on a bar: it turns " // " into "/" (no spaces) so the text is shorter.
 // The real label keeps its " // " because other code splits the label on it to find the job number, car and so on.
-function tidy(text) { return String(text).replace(/ \/\/ /g, "/"); }
+// The separator is the little mark between the pieces. Pick ONE of these three by moving the // :
+const BAR_SEPARATOR = "\u2009/\u2009";   // thin spaces around the slash: a good balance (default)
+// const BAR_SEPARATOR = "/";              // no spaces: shortest
+// const BAR_SEPARATOR = " / ";            // normal spaces: easiest to read, longest
+function tidy(text) { return String(text).replace(/ \/\/ /g, BAR_SEPARATOR); }
 
 function esc(text) {
   return String(text == null ? "" : text)
